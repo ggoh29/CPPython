@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+set -e
+
+need_configure=0
+if [ ! -f build/CMakeCache.txt ]; then
+    need_configure=1
+else
+    make_prog="$(grep '^CMAKE_MAKE_PROGRAM:FILEPATH=' build/CMakeCache.txt | cut -d= -f2- || true)"
+    cxx_prog="$(grep '^CMAKE_CXX_COMPILER:FILEPATH=' build/CMakeCache.txt | cut -d= -f2- || true)"
+    if [ -z "$make_prog" ] || [ ! -x "$make_prog" ] || [ -z "$cxx_prog" ] || [ ! -x "$cxx_prog" ]; then
+        need_configure=1
+    fi
+fi
+
+if [ "$need_configure" -eq 1 ]; then
+    rm -rf build
+    cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
+fi
+
+cmake --build build -j
+./build/cppython "$@"

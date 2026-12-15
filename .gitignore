@@ -1,0 +1,8 @@
+build/
+build-release/
+cppython
+a.out
+*.o
+__pycache__/
+*.pyc
+.DS_Store
