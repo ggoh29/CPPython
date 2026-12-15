@@ -1,5 +1,6 @@
 #include "frontend/lexer.hpp"
 #include "frontend/parser.hpp"
+#include "vm/executor.hpp"
 
 #include <fstream>
 #include <iostream>
@@ -68,6 +69,8 @@ int main(int argc, char* argv[]) {
             cppython::dump_ast(mod, std::cout);
             return 0;
         }
+        cppython::Executor executor;
+        executor.execute(mod);
 
         std::cout << "File content read successfully. Size: " << content.size() << " bytes.\n";
         std::cout << "Parsed " << mod.body.size() << " top-level statement(s).\n";

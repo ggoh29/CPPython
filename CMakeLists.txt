@@ -9,6 +9,7 @@ add_executable(cppython
     compiler/main.cpp
     compiler/frontend/lexer.cpp
     compiler/frontend/parser.cpp
+    compiler/vm/executor.cpp
 )
 
 target_include_directories(cppython PRIVATE compiler)
