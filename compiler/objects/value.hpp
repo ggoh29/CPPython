@@ -2,7 +2,7 @@
 
 namespace cppython {
 
-    class Integer : public Object {
+    class Value : public Object {
     public:
         Integer(int64_t value) : value_(value) {}
 

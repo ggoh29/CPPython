@@ -9,6 +9,7 @@ add_executable(cppython
     compiler/main.cpp
     compiler/frontend/lexer.cpp
     compiler/frontend/parser.cpp
+    compiler/ir/linearizer.cpp
     compiler/vm/executor.cpp
 )
 

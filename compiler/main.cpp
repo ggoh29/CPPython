@@ -1,5 +1,6 @@
 #include "frontend/lexer.hpp"
 #include "frontend/parser.hpp"
+#include "ir/linearizer.hpp"
 #include "vm/executor.hpp"
 
 #include <fstream>
@@ -25,6 +26,7 @@ int main(int argc, char* argv[]) {
     try {
         bool dump_tokens = false;
         bool dump_ast_flag = false;
+        bool dump_ir_flag = false;
         std::string file_path;
 
         for (int i = 1; i < argc; ++i) {
@@ -33,6 +35,8 @@ int main(int argc, char* argv[]) {
                 dump_tokens = true;
             } else if (arg == "--ast") {
                 dump_ast_flag = true;
+            } else if (arg == "--ir") {
+                dump_ir_flag = true;
             } else if (file_path.empty()) {
                 file_path = std::string(arg);
             } else {
@@ -59,7 +63,10 @@ int main(int argc, char* argv[]) {
                 }
                 std::cout << "\n";
             }
-            return 0;
+            if (!dump_ast_flag && !dump_ir_flag) {
+                return 0;
+            }
+            std::cout << "\n";
         }
 
         cppython::Parser parser(std::move(tokens));
@@ -67,13 +74,26 @@ int main(int argc, char* argv[]) {
 
         if (dump_ast_flag) {
             cppython::dump_ast(mod, std::cout);
+            if (!dump_ir_flag) {
+                return 0;
+            }
+            std::cout << "\n";
+        }
+
+        cppython::Linearizer linearizer;
+        cppython::LinearProgram program = linearizer.linearize(mod);
+
+        if (dump_ir_flag) {
+            cppython::dump_program(program, std::cout);
             return 0;
         }
-        cppython::Executor executor;
-        executor.execute(mod);
+
+        // cppython::Executor executor;
+        // executor.execute(program);
 
         std::cout << "File content read successfully. Size: " << content.size() << " bytes.\n";
         std::cout << "Parsed " << mod.body.size() << " top-level statement(s).\n";
+        std::cout << "Linearized " << program.functions.size() << " function(s).\n";
     } catch (const std::exception& e) {
         std::cerr << "Error: " << e.what() << std::endl;
         return 1;

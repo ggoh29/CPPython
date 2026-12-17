@@ -53,7 +53,7 @@ def add(a, b):
 #     total //= 2
 #     return total
 
-add(10, 25)
+add(10, 25) + add(4, add(1,2))
 # assert add(10, 25) == 35
 # assert add(-5, 5) == 0
 # precedence_check()
