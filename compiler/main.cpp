@@ -74,9 +74,6 @@ int main(int argc, char* argv[]) {
 
         if (dump_ast_flag) {
             cppython::dump_ast(mod, std::cout);
-            if (!dump_ir_flag) {
-                return 0;
-            }
             std::cout << "\n";
         }
 
@@ -85,11 +82,11 @@ int main(int argc, char* argv[]) {
 
         if (dump_ir_flag) {
             cppython::dump_program(program, std::cout);
-            return 0;
+            std::cout << "\n";
         }
 
-        // cppython::Executor executor;
-        // executor.execute(program);
+        cppython::Executor executor;
+        executor.execute(program);
 
         std::cout << "File content read successfully. Size: " << content.size() << " bytes.\n";
         std::cout << "Parsed " << mod.body.size() << " top-level statement(s).\n";

@@ -23,9 +23,37 @@ Op binary_token_to_op(TokenKind op) {
         case TokenKind::LessEqual:    return Op::CompareLe;
         case TokenKind::Greater:      return Op::CompareGt;
         case TokenKind::GreaterEqual: return Op::CompareGe;
+        case TokenKind::KwIs:         return Op::CompareIs;
+        case TokenKind::IsNot:        return Op::CompareIsNot;
         default:
             throw std::runtime_error(
                 "Unsupported binary operator: " + std::string(token_kind_name(op))
+            );
+    }
+}
+
+Op unary_token_to_op(TokenKind op) {
+    switch (op) {
+        case TokenKind::Minus: return Op::UnaryNeg;
+        case TokenKind::KwNot: return Op::UnaryNot;
+        default:
+            throw std::runtime_error(
+                "Unsupported unary operator: " + std::string(token_kind_name(op))
+            );
+    }
+}
+
+[[maybe_unused]] Op aug_assign_token_to_op(TokenKind op) {
+    switch (op) {
+        case TokenKind::PlusEqual:        return Op::BinaryAdd;
+        case TokenKind::MinusEqual:       return Op::BinarySub;
+        case TokenKind::StarEqual:        return Op::BinaryMul;
+        case TokenKind::SlashEqual:       return Op::BinaryDiv;
+        case TokenKind::DoubleSlashEqual: return Op::BinaryFloorDiv;
+        case TokenKind::PercentEqual:     return Op::BinaryMod;
+        default:
+            throw std::runtime_error(
+                "Unsupported augmented assignment operator: " + std::string(token_kind_name(op))
             );
     }
 }
@@ -34,12 +62,11 @@ Op binary_token_to_op(TokenKind op) {
 
 LinearProgram Linearizer::linearize(const Module& mod) {
     program_ = LinearProgram{};
-    program_.entry_id = create_function("<module>", {});
+    program_.function_entry_id = create_function("<module>", {});
 
     for (const auto& stmt : mod.body) {
-        emit_stmt(stmt.get(), program_.entry_id);
+        emit_stmt(stmt.get(), program_.function_entry_id);
     }
-    emit(program_.entry_id, Instruction{Op::Pop});
     return std::move(program_);
 }
 
@@ -65,6 +92,7 @@ void Linearizer::emit_stmt_list(const std::vector<StmtPtr>& stmts, std::size_t f
 void Linearizer::emit_stmt(const Stmt* stmt, std::size_t fn_id) {
     if (auto* es = dynamic_cast<const ExprStmt*>(stmt)) {
         emit_expr(es->expr.get(), fn_id);
+        emit(program_.function_entry_id, Instruction{Op::Pop});
     } 
     else if (auto* fnc = dynamic_cast<const FuncDefStmt*>(stmt)) {
         std::vector<std::string> param_names;
@@ -85,6 +113,14 @@ void Linearizer::emit_stmt(const Stmt* stmt, std::size_t fn_id) {
             emit_expr(ret->value.get(), fn_id);
         }
         emit(fn_id, Instruction{Op::Return});
+    }
+    else if (auto* ast = dynamic_cast<const AssertStmt*>(stmt)) {
+        emit_expr(ast->test.get(), fn_id);
+        emit(fn_id, Instruction{Op::Assert});
+        // TODO, add lazy msg evaluation
+        // if (ast->msg) {
+        //     dump_expr(ast->msg.get(), os, depth + 1);
+        // }
     }
     // TODO: switch (stmt->kind) and static_cast<const ...Stmt*>(stmt):
     // - StmtKind::FuncDef: create_function(fn->name, param_names), emit fn->body into the new
@@ -107,16 +143,22 @@ void Linearizer::emit_expr(const Expr* expr, std::size_t fn_id) {
     if (auto* n = dynamic_cast<const IntLiteral*>(expr)) {
         emit(fn_id, Instruction{Op::PushInt, n->value});
     } 
-    // else if (auto* f = dynamic_cast<const FloatLiteral*>(expr)) {
-    //     os << "Float(" << f->value << ")\n";
-    // } else if (auto* s = dynamic_cast<const StringLiteral*>(expr)) {
-    //     os << "String(\"" << s->value << "\")\n";
-    // } else if (auto* b = dynamic_cast<const BoolLiteral*>(expr)) {
-    //     os << "Bool(" << (b->value ? "True" : "False") << ")\n";
-    // } else if (dynamic_cast<const NoneLiteral*>(expr)) {
-    //     os << "None\n";
-    // } else if (auto* v = dynamic_cast<const NameExpr*>(expr)) {
-    //     os << "Name(" << v->name << ")\n";
+    else if (auto* f = dynamic_cast<const FloatLiteral*>(expr)) {
+        emit(fn_id, Instruction{Op::PushFloat, f->value});
+    } 
+    // else if (auto* s = dynamic_cast<const StringLiteral*>(expr)) {
+    //     emit(fn_id, Instruction{Op::PushFloat, n->value});
+    // } 
+    else if (auto* b = dynamic_cast<const BoolLiteral*>(expr)) {
+        emit(fn_id, Instruction{Op::PushBool, b->value});
+    }
+    else if (dynamic_cast<const NoneLiteral*>(expr)) {
+        emit(fn_id, Instruction{Op::PushNone});
+    }
+    else if (auto* u = dynamic_cast<const UnaryExpr*>(expr)) {
+        emit_expr(u->operand.get(), fn_id);
+        emit(fn_id, Instruction{unary_token_to_op(u->op)});
+    }
     else if (auto* bin = dynamic_cast<const BinaryExpr*>(expr)) {
         emit_expr(bin->lhs.get(), fn_id);
         emit_expr(bin->rhs.get(), fn_id);

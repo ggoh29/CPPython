@@ -46,6 +46,8 @@ enum class Op {
     CompareLe,
     CompareGt,
     CompareGe,
+    CompareIs,
+    CompareIsNot,
 
     // Control flow & checks
     Jump,
@@ -75,7 +77,7 @@ struct LinearFunction {
 
 struct LinearProgram {
     std::vector<LinearFunction> functions;
-    std::size_t entry_id = 0;
+    std::size_t function_entry_id = 0;
 };
 
 inline std::string_view op_name(Op op) {
@@ -106,6 +108,8 @@ inline std::string_view op_name(Op op) {
         case Op::CompareLe:      return "CompareLe";
         case Op::CompareGt:      return "CompareGt";
         case Op::CompareGe:      return "CompareGe";
+        case Op::CompareIs:      return "CompareIs";
+        case Op::CompareIsNot:   return "CompareIsNot";
         case Op::Jump:           return "Jump";
         case Op::JumpIfFalse:    return "JumpIfFalse";
         case Op::Assert:         return "Assert";

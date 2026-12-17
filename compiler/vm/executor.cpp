@@ -1,25 +1,354 @@
-#include "vm/executor.hpp"
+#include "executor.hpp"
+#include <cmath>
+#include <iostream>
+#include <stdexcept>
+#include "../ir/ir.hpp"
+#include "../ir/linearizer.hpp"
+#include "../objects/env.hpp"
+#include "../objects/value.hpp"
+#include "../objects/function.hpp"
+
+
+
 
 namespace cppython {
 
-void Executor::execute(const LinearProgram& program) {
-    // TODO:
-    // 1. Reset value_stack_ / call_stack_ and push the entry frame:
-    //    call_stack_.push_back(CallFrame{program.entry_id, 0, 0});
-    // 2. While !call_stack_.empty():
-    //    - Fetch current CallFrame& frame and const LinearFunction& fn = program.functions[frame.fn_id]
-    //    - If frame.ip >= fn.code.size(), pop frame (implicit return) and continue
-    //    - Fetch const Instruction& inst = fn.code[frame.ip++]
-    //    - Switch on inst.op:
-    //      * MakeFunc: allocate a FunctionObject wrapping fn_id and push onto value_stack_
-    //      * StoreVar: pop Object* and bind name in symbol_table_ (or local frame)
-    //      * LoadVar: look up name in locals / symbol_table_ and push Object*
-    //      * PushInt: allocate Integer and push onto value_stack_
-    //      * BinaryAdd: pop rhs, pop lhs, compute result Object*, push onto value_stack_
-    //      * Call: pop argc args + callee FunctionObject, push new CallFrame
-    //      * Return: pop return value, unwind frame's stack slice, pop frame, push result
-    //      * Pop: discard top of value_stack_
-    (void)program;
-}
+    Value lookup(Env* env, const std::string& name) {
+        for (Env* cur = env; cur != nullptr; cur = cur->parent) {
+            auto it = cur->vars.find(name);
+            if (it != cur->vars.end()) {
+                return it->second; 
+            }
+        }
+        throw std::runtime_error("NameError: name '" + name + "' is not defined");
+    }
 
-} // namespace cppython
+    void print_value(const Value& v) {
+        switch (v.tag) { 
+            case ValueTag::None:  std::cout << "None"; break;
+            case ValueTag::Bool:  std::cout << (v.as_bool() ? "True" : "False"); break;
+            case ValueTag::Int:   std::cout << v.as_int(); break;
+            case ValueTag::Float: std::cout << v.as_float(); break;
+            case ValueTag::Obj:   std::cout << "<object " << v.as_obj() << ">"; break;
+        }
+    }
+
+    namespace {
+
+    bool is_numeric(const Value& v) {
+        return v.is_int() || v.is_float() || v.is_bool();
+    }
+
+    std::int64_t to_int(const Value& v) {
+        return v.is_bool() ? (v.as_bool() ? 1 : 0) : v.as_int();
+    }
+
+    double to_float(const Value& v) {
+        return v.is_float() ? v.as_float() : static_cast<double>(to_int(v));
+    }
+
+    Value int_op(Op op, std::int64_t a, std::int64_t b) {
+        switch (op) {
+            case Op::BinaryAdd: return Value::from_int(a + b);
+            case Op::BinarySub: return Value::from_int(a - b);
+            case Op::BinaryMul: return Value::from_int(a * b);
+            case Op::BinaryDiv: {
+                if (b == 0) {
+                    throw std::runtime_error("ZeroDivisionError: division by zero");
+                }
+                return Value::from_float(static_cast<double>(a) / static_cast<double>(b));
+            }
+            case Op::BinaryFloorDiv: {
+                if (b == 0) {
+                    throw std::runtime_error("ZeroDivisionError: integer division or modulo by zero");
+                }
+                std::int64_t q = a / b;
+                std::int64_t r = a % b;
+                if (r != 0 && ((r < 0) != (b < 0))) {
+                    --q;
+                }
+                return Value::from_int(q);
+            }
+            case Op::BinaryMod: {
+                if (b == 0) {
+                    throw std::runtime_error("ZeroDivisionError: integer division or modulo by zero");
+                }
+                std::int64_t r = a % b;
+                if (r != 0 && ((r < 0) != (b < 0))) {
+                    r += b;
+                }
+                return Value::from_int(r);
+            }
+            case Op::BinaryPow: {
+                if (b < 0) {
+                    if (a == 0) {
+                        throw std::runtime_error("ZeroDivisionError: 0.0 cannot be raised to a negative power");
+                    }
+                    return Value::from_float(std::pow(static_cast<double>(a), static_cast<double>(b)));
+                }
+                std::int64_t res = 1;
+                std::int64_t base = a;
+                std::int64_t exp = b;
+                while (exp > 0) {
+                    if (exp & 1) {
+                        res *= base;
+                    }
+                    exp >>= 1;
+                    if (exp > 0) {
+                        base *= base;
+                    }
+                }
+                return Value::from_int(res);
+            }
+            case Op::CompareEq: return Value::from_bool(a == b);
+            case Op::CompareNe: return Value::from_bool(a != b);
+            case Op::CompareLt: return Value::from_bool(a < b);
+            case Op::CompareLe: return Value::from_bool(a <= b);
+            case Op::CompareGt: return Value::from_bool(a > b);
+            case Op::CompareGe: return Value::from_bool(a >= b);
+            default:
+                throw std::runtime_error("Unsupported integer op: " + std::string(op_name(op)));
+        }
+    }
+
+    Value float_op(Op op, double a, double b) {
+        switch (op) {
+            case Op::BinaryAdd: return Value::from_float(a + b);
+            case Op::BinarySub: return Value::from_float(a - b);
+            case Op::BinaryMul: return Value::from_float(a * b);
+            case Op::BinaryDiv: {
+                if (b == 0.0) {
+                    throw std::runtime_error("ZeroDivisionError: float division by zero");
+                }
+                return Value::from_float(a / b);
+            }
+            case Op::BinaryFloorDiv: {
+                if (b == 0.0) {
+                    throw std::runtime_error("ZeroDivisionError: float floor division by zero");
+                }
+                return Value::from_float(std::floor(a / b));
+            }
+            case Op::BinaryMod: {
+                if (b == 0.0) {
+                    throw std::runtime_error("ZeroDivisionError: float modulo by zero");
+                }
+                double r = std::fmod(a, b);
+                if (r != 0.0 && ((r < 0.0) != (b < 0.0))) {
+                    r += b;
+                }
+                return Value::from_float(r);
+            }
+            case Op::BinaryPow: return Value::from_float(std::pow(a, b));
+            case Op::CompareEq: return Value::from_bool(a == b);
+            case Op::CompareNe: return Value::from_bool(a != b);
+            case Op::CompareLt: return Value::from_bool(a < b);
+            case Op::CompareLe: return Value::from_bool(a <= b);
+            case Op::CompareGt: return Value::from_bool(a > b);
+            case Op::CompareGe: return Value::from_bool(a >= b);
+            default:
+                throw std::runtime_error("Unsupported float op: " + std::string(op_name(op)));
+        }
+    }
+
+    Value exec_binary_numeric(Op op, const Value& lhs, const Value& rhs) {
+        if (lhs.is_int() && rhs.is_int()) {
+            return int_op(op, lhs.as_int(), rhs.as_int());
+        }
+        if (is_numeric(lhs) && is_numeric(rhs)) {
+            if (!lhs.is_float() && !rhs.is_float()) {
+                return int_op(op, to_int(lhs), to_int(rhs));
+            }
+            return float_op(op, to_float(lhs), to_float(rhs));
+        }
+        throw std::runtime_error(
+            "TypeError: unsupported operand types for " + std::string(op_name(op))
+        );
+    }
+
+    } // namespace
+  
+
+
+    void Executor::execute(const LinearProgram& program) {
+        Env* env = new Env();
+        std::vector<CallFrame> call_stack_ = std::vector<CallFrame>{CallFrame{0, 0, env}};
+        std::vector<Value> value_stack_{};
+        
+        while (!call_stack_.empty()) {
+            CallFrame& last_frame = call_stack_.back();
+            const LinearFunction &lf = program.functions[last_frame.fn_id];
+            Env* cur_env = last_frame.env;
+            if (last_frame.ip >= lf.code.size()){
+                call_stack_.pop_back();
+                continue;
+            }
+            const Instruction& instruction = lf.code[last_frame.ip++];
+            // std::cout << "[";
+            // for (auto& v : value_stack_){
+            //     print_value(v); 
+            //     std::cout << ",";
+            // };
+            // std::cout << "]" << std::endl;
+            // std::cout << op_name(instruction.op) << " " << lf.name << " " << last_frame.fn_id << " " <<  last_frame.ip << std::endl;
+            switch (instruction.op) {
+                case Op::PushInt: {
+                    std::int64_t int_value = std::get<std::int64_t>(instruction.operand);
+                    value_stack_.push_back(Value::from_int(int_value));
+                    break;
+                }
+                case Op::PushFloat: {
+                    double float_value = std::get<double>(instruction.operand);
+                    value_stack_.push_back(Value::from_float(float_value));
+                    break;
+                }
+                case Op::PushBool: {
+                    bool bool_value = std::get<bool>(instruction.operand);
+                    value_stack_.push_back(Value::from_bool(bool_value));
+                    break;
+                }
+                case Op::PushString: {
+                    break;
+                }
+                case Op::PushNone: {
+                    value_stack_.push_back(Value::none());
+                    break;
+                }
+                case Op::Pop: {
+                    if (value_stack_.size() == 0) {
+                        throw std::runtime_error("Tried to pop an empty stack in line " + std::to_string(last_frame.ip)  + " of function " + lf.name );
+                    }
+                    value_stack_.pop_back();
+                    break;
+                }
+                case Op::LoadVar: {
+                    const auto& name = std::get<std::string>(instruction.operand);
+                    value_stack_.push_back(lookup(cur_env, name));
+                    break;
+                }
+                case Op::StoreVar: {
+                    const auto& name = std::get<std::string>(instruction.operand);
+                    Value val = value_stack_.back();
+                    value_stack_.pop_back();
+                    cur_env->vars[name] = val;
+                    break;
+                }
+                case Op::MakeFunc: {
+                    std::size_t fn_id = std::get<std::size_t>(instruction.operand);
+                    value_stack_.push_back(Value::from_obj(new FunctionObject(fn_id, cur_env)));
+                    break;
+                }
+                case Op::Call: {
+                    std::size_t arg_size = std::get<std::size_t>(instruction.operand);
+                    std::size_t callee_idx = value_stack_.size() - arg_size - 1;
+
+                    auto* fn_obj = static_cast<FunctionObject*>(value_stack_[callee_idx].as_obj());
+                    const LinearFunction& next_fn = program.functions[fn_obj->fn_id];
+
+                    Env* new_env = new Env();
+                    new_env->parent = fn_obj->captured_env;
+                    for (std::size_t i = 0; i < arg_size; ++i) {
+                        new_env->vars[next_fn.params[i]] = value_stack_[callee_idx + 1 + i];
+                    }
+
+                    value_stack_.resize(callee_idx); // pops callee + all args in one O(1) step
+                    call_stack_.push_back(CallFrame{fn_obj->fn_id, 0, new_env});
+                    break;
+                }
+                case Op::Return: {
+                    call_stack_.pop_back();
+                    break;
+                }
+                case Op::UnaryNeg: {
+                    Value v = value_stack_.back();
+                    value_stack_.pop_back();
+                    switch (v.tag) {
+                        case ValueTag::Int: {
+                            value_stack_.push_back(Value::from_int(-(v.as_int())));
+                            break;
+                        }
+                        case ValueTag::Float: {
+                            value_stack_.push_back(Value::from_float(-(v.as_float())));
+                            break;
+                        }
+                        case ValueTag::Bool: {
+                            value_stack_.push_back(Value::from_bool(-(v.as_bool())));
+                            break;
+                        }
+                        case ValueTag::None:
+                        case ValueTag::Obj: {
+                            break;
+                        }
+                    }
+                    break;
+                }
+                case Op::UnaryNot: {
+                    break;
+                }
+                case Op::BinaryAdd:
+                case Op::BinarySub:
+                case Op::BinaryMul:
+                case Op::BinaryDiv:
+                case Op::BinaryFloorDiv:
+                case Op::BinaryMod:
+                case Op::BinaryPow:
+                case Op::CompareLt:
+                case Op::CompareLe:
+                case Op::CompareGt:
+                case Op::CompareGe: {
+                    Value rhs = value_stack_.back();
+                    value_stack_.pop_back();
+                    Value lhs = value_stack_.back();
+                    value_stack_.pop_back();
+                    value_stack_.push_back(exec_binary_numeric(instruction.op, lhs, rhs));
+                    break;
+                }
+                case Op::CompareEq:
+                case Op::CompareNe: {
+                    Value rhs = value_stack_.back();
+                    value_stack_.pop_back();
+                    Value lhs = value_stack_.back();
+                    value_stack_.pop_back();
+                    bool eq = false;
+                    if (is_numeric(lhs) && is_numeric(rhs)) {
+                        eq = exec_binary_numeric(Op::CompareEq, lhs, rhs).as_bool();
+                    } else if (lhs.tag == rhs.tag) {
+                        if (lhs.is_none()) {
+                            eq = true;
+                        } else if (lhs.is_obj()) {
+                            eq = (lhs.as_obj() == rhs.as_obj());
+                        }
+                    }
+                    value_stack_.push_back(Value::from_bool(
+                        instruction.op == Op::CompareEq ? eq : !eq
+                    ));
+                    break;
+                }
+                case Op::CompareIs: {
+                    break;
+                }
+                case Op::CompareIsNot: {
+                    break;
+                }
+                case Op::Jump: {
+                    break;
+                }
+                case Op::JumpIfFalse: {
+                    break;
+                }
+                case Op::Assert: {
+                    Value v = value_stack_.back();
+                    value_stack_.pop_back();
+                    if (!v.is_bool()){
+                        std::cout << "Warning, assertion of non bool detected" << std::endl;
+                        break;
+                    }
+                    if (!v.as_bool()){
+                        std::cout << "Warning, assertion did not assert True" << std::endl;
+                    }
+                    break;
+                }
+            }
+        }
+    
+    }
+}
