@@ -16,7 +16,7 @@ public:
 
 private:
     std::size_t create_function(std::string name, std::vector<std::string> params);
-    void emit(std::size_t fn_id, Instruction inst);
+    std::size_t emit(std::size_t fn_id, Instruction inst);
 
     // Note: pass fn_id (not LinearFunction&) so recursive FuncDefStmt calls that
     // push_back onto program_.functions never invalidate references.

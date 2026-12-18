@@ -52,6 +52,8 @@ enum class Op {
     // Control flow & checks
     Jump,
     JumpIfFalse,
+    JumpIfFalseOrPop,
+    JumpIfTrueOrPop,
     Assert,
 };
 
@@ -82,37 +84,39 @@ struct LinearProgram {
 
 inline std::string_view op_name(Op op) {
     switch (op) {
-        case Op::PushInt:        return "PushInt";
-        case Op::PushFloat:      return "PushFloat";
-        case Op::PushBool:       return "PushBool";
-        case Op::PushString:     return "PushString";
-        case Op::PushNone:       return "PushNone";
-        case Op::Pop:            return "Pop";
-        case Op::LoadVar:        return "LoadVar";
-        case Op::StoreVar:       return "StoreVar";
-        case Op::MakeFunc:       return "MakeFunc";
-        case Op::Call:           return "Call";
-        case Op::Return:         return "Return";
-        case Op::UnaryNeg:       return "UnaryNeg";
-        case Op::UnaryNot:       return "UnaryNot";
-        case Op::BinaryAdd:      return "BinaryAdd";
-        case Op::BinarySub:      return "BinarySub";
-        case Op::BinaryMul:      return "BinaryMul";
-        case Op::BinaryDiv:      return "BinaryDiv";
-        case Op::BinaryFloorDiv: return "BinaryFloorDiv";
-        case Op::BinaryMod:      return "BinaryMod";
-        case Op::BinaryPow:      return "BinaryPow";
-        case Op::CompareEq:      return "CompareEq";
-        case Op::CompareNe:      return "CompareNe";
-        case Op::CompareLt:      return "CompareLt";
-        case Op::CompareLe:      return "CompareLe";
-        case Op::CompareGt:      return "CompareGt";
-        case Op::CompareGe:      return "CompareGe";
-        case Op::CompareIs:      return "CompareIs";
-        case Op::CompareIsNot:   return "CompareIsNot";
-        case Op::Jump:           return "Jump";
-        case Op::JumpIfFalse:    return "JumpIfFalse";
-        case Op::Assert:         return "Assert";
+        case Op::PushInt:           return "PushInt";
+        case Op::PushFloat:         return "PushFloat";
+        case Op::PushBool:          return "PushBool";
+        case Op::PushString:        return "PushString";
+        case Op::PushNone:          return "PushNone";
+        case Op::Pop:               return "Pop";
+        case Op::LoadVar:           return "LoadVar";
+        case Op::StoreVar:          return "StoreVar";
+        case Op::MakeFunc:          return "MakeFunc";
+        case Op::Call:              return "Call";
+        case Op::Return:            return "Return";
+        case Op::UnaryNeg:          return "UnaryNeg";
+        case Op::UnaryNot:          return "UnaryNot";
+        case Op::BinaryAdd:         return "BinaryAdd";
+        case Op::BinarySub:         return "BinarySub";
+        case Op::BinaryMul:         return "BinaryMul";
+        case Op::BinaryDiv:         return "BinaryDiv";
+        case Op::BinaryFloorDiv:    return "BinaryFloorDiv";
+        case Op::BinaryMod:         return "BinaryMod";
+        case Op::BinaryPow:         return "BinaryPow";
+        case Op::CompareEq:         return "CompareEq";
+        case Op::CompareNe:         return "CompareNe";
+        case Op::CompareLt:         return "CompareLt";
+        case Op::CompareLe:         return "CompareLe";
+        case Op::CompareGt:         return "CompareGt";
+        case Op::CompareGe:         return "CompareGe";
+        case Op::CompareIs:         return "CompareIs";
+        case Op::CompareIsNot:      return "CompareIsNot";
+        case Op::Jump:              return "Jump";
+        case Op::JumpIfFalse:       return "JumpIfFalse";
+        case Op::JumpIfTrueOrPop:   return "JumpIfTrueOrPop";
+        case Op::JumpIfFalseOrPop:  return "JumpIfFalseOrPop";
+        case Op::Assert:            return "Assert";
     }
     return "UnknownOp";
 }

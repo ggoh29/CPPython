@@ -165,6 +165,30 @@ namespace cppython {
         );
     }
 
+    bool is_identical(const Value& lhs, const Value& rhs){
+        if (lhs.tag != rhs.tag){
+            return false;
+        }
+        switch (lhs.tag){
+            case ValueTag::None:  return true;                            
+            case ValueTag::Bool:  return lhs.as_bool() == rhs.as_bool();  
+            case ValueTag::Obj:   return lhs.as_obj() == rhs.as_obj();
+            case ValueTag::Int:   return lhs.as_int() == rhs.as_int(); 
+            case ValueTag::Float: return lhs.as_float() == rhs.as_float();
+        }
+        return false;
+    }
+
+    bool is_truthy(const Value& v) {
+        switch (v.tag) {
+            case ValueTag::None:  return false;
+            case ValueTag::Bool:  return v.as_bool();
+            case ValueTag::Int:   return v.as_int() != 0;
+            case ValueTag::Float: return v.as_float() != 0.0;
+            case ValueTag::Obj:   return v.as_obj() != nullptr; // later: delegate to virtual Object::is_truthy()
+        }
+        return false;
+    }
     } // namespace
   
 
@@ -183,13 +207,23 @@ namespace cppython {
                 continue;
             }
             const Instruction& instruction = lf.code[last_frame.ip++];
-            // std::cout << "[";
+
+            // std::cout << op_name(instruction.op) << " " << lf.name << " " << last_frame.fn_id << " " <<  last_frame.ip << std::endl;
+            
+            // std::cout << "stack = [";
             // for (auto& v : value_stack_){
             //     print_value(v); 
             //     std::cout << ",";
             // };
             // std::cout << "]" << std::endl;
-            // std::cout << op_name(instruction.op) << " " << lf.name << " " << last_frame.fn_id << " " <<  last_frame.ip << std::endl;
+            // std::cout << "env_vars = {";
+            // for (const auto& [name, val] : cur_env->vars) {
+            //     std::cout << name << ": "; 
+            //     print_value(val); 
+            //     std::cout << ",";
+            // }
+            // std::cout << "}\n" << std::endl;
+
             switch (instruction.op) {
                 case Op::PushInt: {
                     std::int64_t int_value = std::get<std::int64_t>(instruction.operand);
@@ -271,7 +305,7 @@ namespace cppython {
                             break;
                         }
                         case ValueTag::Bool: {
-                            value_stack_.push_back(Value::from_bool(-(v.as_bool())));
+                            value_stack_.push_back(Value::from_int(-(v.as_bool())));
                             break;
                         }
                         case ValueTag::None:
@@ -282,6 +316,9 @@ namespace cppython {
                     break;
                 }
                 case Op::UnaryNot: {
+                    Value v = value_stack_.back();
+                    value_stack_.pop_back();
+                    value_stack_.push_back(Value::from_bool(!is_truthy(v)));
                     break;
                 }
                 case Op::BinaryAdd:
@@ -323,27 +360,58 @@ namespace cppython {
                     ));
                     break;
                 }
-                case Op::CompareIs: {
-                    break;
-                }
+                case Op::CompareIs: 
                 case Op::CompareIsNot: {
+                    Value rhs = value_stack_.back();
+                    value_stack_.pop_back();
+                    Value lhs = value_stack_.back();
+                    value_stack_.pop_back();
+                    bool eq = is_identical(lhs, rhs);
+                    value_stack_.push_back(Value::from_bool(
+                        instruction.op == Op::CompareIs ? eq : !eq
+                    ));
                     break;
                 }
                 case Op::Jump: {
+                    value_stack_.pop_back();
+                    const std::size_t index = std::get<std::size_t>(instruction.operand);
+                    last_frame.ip = index;
                     break;
                 }
                 case Op::JumpIfFalse: {
+                    Value cond = value_stack_.back();
+                    value_stack_.pop_back();
+                    if (!is_truthy(cond)){
+                        const std::size_t index = std::get<std::size_t>(instruction.operand);
+                        last_frame.ip = index;
+                    }
+                    break;
+                }
+                case Op::JumpIfFalseOrPop: {
+                    Value cond = value_stack_.back();
+                    if (!is_truthy(cond)){
+                        const std::size_t index = std::get<std::size_t>(instruction.operand);
+                        last_frame.ip = index;
+                    } else {
+                        value_stack_.pop_back();
+                    }
+                    break;
+                }
+                case Op::JumpIfTrueOrPop: {
+                    Value cond = value_stack_.back();
+                    if (is_truthy(cond)){
+                        const std::size_t index = std::get<std::size_t>(instruction.operand);
+                        last_frame.ip = index;
+                    }else {
+                        value_stack_.pop_back();
+                    }
                     break;
                 }
                 case Op::Assert: {
-                    Value v = value_stack_.back();
+                    Value cond = value_stack_.back();
                     value_stack_.pop_back();
-                    if (!v.is_bool()){
-                        std::cout << "Warning, assertion of non bool detected" << std::endl;
-                        break;
-                    }
-                    if (!v.as_bool()){
-                        std::cout << "Warning, assertion did not assert True" << std::endl;
+                    if (!is_truthy(cond)){
+                        std::cout << "Warning, assertion "<< lf.name << " line " << last_frame.ip << " did not assert True" << std::endl;
                     }
                     break;
                 }

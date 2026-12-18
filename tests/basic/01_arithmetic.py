@@ -43,28 +43,28 @@ def _fail_if_called():
     return 1 // 0
 
 
-# def short_circuit_check():
-#     a = False and _fail_if_called()
-#     b = True or _fail_if_called()
-#     assert a is False
-#     assert b is True
-#     assert (0 and _fail_if_called()) == 0
-#     assert (42 or _fail_if_called()) == 42
-#     assert (not False) is True
-#     assert (not 0) is True
-#     assert (not 5) is False
-#     x = None
-#     assert x is None
-#     assert x is not 0
+def short_circuit_check():
+    a = False and _fail_if_called()
+    b = True or _fail_if_called()
+    assert a is False
+    assert b is True
+    assert (0 and _fail_if_called()) == 0
+    assert (42 or _fail_if_called()) == 42
+    assert (not False) is True
+    assert (not 0) is True
+    assert (not 5) is False
+    x = None
+    assert x is None
+    assert x is not 0
 
 
-# def accumulate(n):
-#     total = 0
-#     total += n
-#     total *= 3
-#     total -= 4
-#     total //= 2
-#     return total
+def accumulate(n):
+    total = 0
+    total += n
+    total *= 3
+    total -= 4
+    total //= 2
+    return total
 
 add(10, 25) + add(4, add(1,2))
 assert add(10, 25) == 35
@@ -72,8 +72,8 @@ assert add(-5, 5) == 0
 assert three(two)(one)(0) == 8
 assert two(three)(one)(0) == 9
 precedence_check()
-# assert clamp(-10, 0, 100) == 0
-# assert clamp(150, 0, 100) == 100
-# assert clamp(42, 0, 100) == 42
-# short_circuit_check()
-# assert accumulate(6) == 7
+assert clamp(-10, 0, 100) == 0
+assert clamp(150, 0, 100) == 100
+assert clamp(42, 0, 100) == 42
+short_circuit_check()
+assert accumulate(6) == 7

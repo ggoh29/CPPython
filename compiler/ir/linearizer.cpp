@@ -43,7 +43,7 @@ Op unary_token_to_op(TokenKind op) {
     }
 }
 
-[[maybe_unused]] Op aug_assign_token_to_op(TokenKind op) {
+Op aug_assign_token_to_op(TokenKind op) {
     switch (op) {
         case TokenKind::PlusEqual:        return Op::BinaryAdd;
         case TokenKind::MinusEqual:       return Op::BinarySub;
@@ -79,8 +79,10 @@ std::size_t Linearizer::create_function(std::string name, std::vector<std::strin
     return id;
 }
 
-void Linearizer::emit(std::size_t fn_id, Instruction inst) {
+std::size_t Linearizer::emit(std::size_t fn_id, Instruction inst) {
+    std::size_t instruction_idx = program_.functions[fn_id].code.size();
     program_.functions[fn_id].code.push_back(std::move(inst));
+    return instruction_idx;
 }
 
 void Linearizer::emit_stmt_list(const std::vector<StmtPtr>& stmts, std::size_t fn_id){
@@ -93,7 +95,19 @@ void Linearizer::emit_stmt(const Stmt* stmt, std::size_t fn_id) {
     if (auto* es = dynamic_cast<const ExprStmt*>(stmt)) {
         emit_expr(es->expr.get(), fn_id);
         emit(program_.function_entry_id, Instruction{Op::Pop});
-    } 
+    }
+    else if (auto* as = dynamic_cast<const AssignStmt*>(stmt)) {
+        emit_expr(as->value.get(), fn_id);
+        auto* target = dynamic_cast<const NameExpr*>(as->target.get());
+        emit(fn_id, Instruction{Op::StoreVar, target->name});
+    }
+    else if (auto* aug = dynamic_cast<const AugAssignStmt*>(stmt)) {
+        auto* target = dynamic_cast<const NameExpr*>(aug->target.get());
+        emit(fn_id, Instruction{Op::LoadVar, target->name});
+        emit_expr(aug->value.get(), fn_id);
+        emit(fn_id, Instruction{aug_assign_token_to_op(aug->op)});
+        emit(fn_id, Instruction{Op::StoreVar, target->name});
+    }
     else if (auto* fnc = dynamic_cast<const FuncDefStmt*>(stmt)) {
         std::vector<std::string> param_names;
         param_names.reserve(fnc->params.size());
@@ -122,15 +136,33 @@ void Linearizer::emit_stmt(const Stmt* stmt, std::size_t fn_id) {
         //     dump_expr(ast->msg.get(), os, depth + 1);
         // }
     }
-    // TODO: switch (stmt->kind) and static_cast<const ...Stmt*>(stmt):
-    // - StmtKind::FuncDef: create_function(fn->name, param_names), emit fn->body into the new
-    //   fn_id (plus fallback PushNone + Return), then emit MakeFunc(new_fn_id) + StoreVar(fn->name)
-    //   into the enclosing fn_id.
-    // - StmtKind::Return: emit_expr(ret->value) or PushNone, then emit Return.
-    // - StmtKind::Expr: emit_expr(es->expr), then emit Pop to keep the stack balanced.
-    // - StmtKind::Assign: emit_expr(as->value), then emit StoreVar(target_name).ss
-    // - StmtKind::If / StmtKind::While: emit JumpIfFalse / Jump placeholders and patch jump targets.
-    // - StmtKind::Assert: emit_expr(test), then emit Assert.
+    else if (auto* ifs = dynamic_cast<const IfStmt*>(stmt)) {
+        std::vector<size_t> end_jumps = std::vector<size_t>{}; 
+        emit_expr(ifs->cond.get(), fn_id);
+        std::size_t miss = emit(fn_id, Instruction{Op::JumpIfFalse, 0});
+        emit_stmt_list(ifs->body, fn_id);
+        if ((!(ifs->else_body.empty())) | (!(ifs->elifs.empty()))){
+            end_jumps.push_back(emit(fn_id, Instruction{Op::Jump, 0}));
+        }
+        program_.functions[fn_id].code[miss].operand = program_.functions[fn_id].code.size();
+
+        for (const auto& br : ifs->elifs) {
+            emit_expr(br.cond.get(), fn_id);
+            miss = emit(fn_id, Instruction{Op::JumpIfFalse, 0});
+            emit_stmt_list(br.body, fn_id);
+            end_jumps.push_back(emit(fn_id, Instruction{Op::Jump, 0}));
+            program_.functions[fn_id].code[miss].operand = program_.functions[fn_id].code.size();
+        }
+
+        if (!ifs->else_body.empty()) {
+            emit_stmt_list(ifs->else_body, fn_id);
+        }
+
+        std::size_t end_idx = program_.functions[fn_id].code.size();
+        for (std::size_t idx : end_jumps){
+            program_.functions[fn_id].code[idx].operand = end_idx;
+        }
+    }
 }
 
 void Linearizer::emit_expr_list(const std::vector<ExprPtr>& exprs, std::size_t fn_id){
@@ -160,9 +192,24 @@ void Linearizer::emit_expr(const Expr* expr, std::size_t fn_id) {
         emit(fn_id, Instruction{unary_token_to_op(u->op)});
     }
     else if (auto* bin = dynamic_cast<const BinaryExpr*>(expr)) {
-        emit_expr(bin->lhs.get(), fn_id);
-        emit_expr(bin->rhs.get(), fn_id);
-        emit(fn_id, Instruction{binary_token_to_op(bin->op)});
+        if (!(bin->op == TokenKind::KwAnd ) && !(bin->op == TokenKind::KwOr ) )
+        {
+            emit_expr(bin->lhs.get(), fn_id);
+            emit_expr(bin->rhs.get(), fn_id);
+            emit(fn_id, Instruction{binary_token_to_op(bin->op)});
+        }
+        else if (bin->op == TokenKind::KwAnd){
+            emit_expr(bin->lhs.get(), fn_id);
+            std::size_t end = emit(fn_id, Instruction{Op::JumpIfFalseOrPop, 0});
+            emit_expr(bin->rhs.get(), fn_id);
+            program_.functions[fn_id].code[end].operand = program_.functions[fn_id].code.size();
+        }
+        else {
+            emit_expr(bin->lhs.get(), fn_id);
+            std::size_t end = emit(fn_id, Instruction{Op::JumpIfTrueOrPop, 0});
+            emit_expr(bin->rhs.get(), fn_id);
+            program_.functions[fn_id].code[end].operand = program_.functions[fn_id].code.size();
+        }
     }
     else if (auto* c = dynamic_cast<const CallExpr*>(expr)) {
         emit_expr(c->callee.get(), fn_id);
