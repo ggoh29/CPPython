@@ -15,6 +15,12 @@ public:
     LinearProgram linearize(const Module& mod);
 
 private:
+    struct LoopContext {
+        std::size_t fn_id = 0;
+        std::vector<std::size_t> continue_jumps;
+        std::vector<std::size_t> break_jumps;
+    };
+
     std::size_t create_function(std::string name, std::vector<std::string> params);
     std::size_t emit(std::size_t fn_id, Instruction inst);
 
@@ -26,6 +32,7 @@ private:
     void emit_expr_list(const std::vector<ExprPtr>& exprs, std::size_t fn_id);
 
     LinearProgram program_;
+    std::vector<LoopContext> loop_stack_;
 };
 
 } // namespace cppython

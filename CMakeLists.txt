@@ -10,6 +10,7 @@ add_executable(cppython
     compiler/frontend/lexer.cpp
     compiler/frontend/parser.cpp
     compiler/ir/linearizer.cpp
+    compiler/vm/builtins.cpp
     compiler/vm/executor.cpp
 )
 

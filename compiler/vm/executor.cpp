@@ -7,9 +7,9 @@
 #include "../objects/env.hpp"
 #include "../objects/value.hpp"
 #include "../objects/function.hpp"
-
-
-
+#include "../objects/range.hpp"
+#include "../objects/builtins.hpp"
+#include "../vm/builtins.hpp"
 
 namespace cppython {
 
@@ -195,6 +195,7 @@ namespace cppython {
 
     void Executor::execute(const LinearProgram& program) {
         Env* env = new Env();
+        register_builtins(env);
         std::vector<CallFrame> call_stack_ = std::vector<CallFrame>{CallFrame{0, 0, env}};
         std::vector<Value> value_stack_{};
         
@@ -208,21 +209,21 @@ namespace cppython {
             }
             const Instruction& instruction = lf.code[last_frame.ip++];
 
-            // std::cout << op_name(instruction.op) << " " << lf.name << " " << last_frame.fn_id << " " <<  last_frame.ip << std::endl;
+            std::cout << op_name(instruction.op) << " " << lf.name << " " << last_frame.fn_id << " " <<  last_frame.ip << std::endl;
             
-            // std::cout << "stack = [";
-            // for (auto& v : value_stack_){
-            //     print_value(v); 
-            //     std::cout << ",";
-            // };
-            // std::cout << "]" << std::endl;
-            // std::cout << "env_vars = {";
-            // for (const auto& [name, val] : cur_env->vars) {
-            //     std::cout << name << ": "; 
-            //     print_value(val); 
-            //     std::cout << ",";
-            // }
-            // std::cout << "}\n" << std::endl;
+            std::cout << "stack = [";
+            for (auto& v : value_stack_){
+                print_value(v); 
+                std::cout << ",";
+            };
+            std::cout << "]" << std::endl;
+            std::cout << "env_vars = {";
+            for (const auto& [name, val] : cur_env->vars) {
+                std::cout << name << ": "; 
+                print_value(val); 
+                std::cout << ",";
+            }
+            std::cout << "}\n" << std::endl;
 
             switch (instruction.op) {
                 case Op::PushInt: {
@@ -274,18 +275,28 @@ namespace cppython {
                 case Op::Call: {
                     std::size_t arg_size = std::get<std::size_t>(instruction.operand);
                     std::size_t callee_idx = value_stack_.size() - arg_size - 1;
+                    Object* obj = value_stack_[callee_idx].as_obj();
+                    if ( auto* fn_obj = dynamic_cast<FunctionObject*>(obj) ){
+                        const LinearFunction& next_fn = program.functions[fn_obj->fn_id];
 
-                    auto* fn_obj = static_cast<FunctionObject*>(value_stack_[callee_idx].as_obj());
-                    const LinearFunction& next_fn = program.functions[fn_obj->fn_id];
+                        Env* new_env = new Env();
+                        new_env->parent = fn_obj->captured_env;
+                        for (std::size_t i = 0; i < arg_size; ++i) {
+                            new_env->vars[next_fn.params[i]] = value_stack_[callee_idx + 1 + i];
+                        }
 
-                    Env* new_env = new Env();
-                    new_env->parent = fn_obj->captured_env;
-                    for (std::size_t i = 0; i < arg_size; ++i) {
-                        new_env->vars[next_fn.params[i]] = value_stack_[callee_idx + 1 + i];
+                        value_stack_.resize(callee_idx); // pops callee + all args in one O(1) step
+                        call_stack_.push_back(CallFrame{fn_obj->fn_id, 0, new_env});
                     }
-
-                    value_stack_.resize(callee_idx); // pops callee + all args in one O(1) step
-                    call_stack_.push_back(CallFrame{fn_obj->fn_id, 0, new_env});
+                    else if ( auto* builtin_obj = dynamic_cast<BuiltinObject*>(obj) ){
+                        std::vector<Value> args = std::vector<Value>{};
+                        for (std::size_t i = callee_idx + 1; i < value_stack_.size(); ++i) {
+                            args.push_back(value_stack_[i]);
+                        };
+                        Value v = builtin_obj->fn(args);
+                        value_stack_.resize(callee_idx);
+                        value_stack_.push_back(v);
+                    }
                     break;
                 }
                 case Op::Return: {
@@ -373,7 +384,6 @@ namespace cppython {
                     break;
                 }
                 case Op::Jump: {
-                    value_stack_.pop_back();
                     const std::size_t index = std::get<std::size_t>(instruction.operand);
                     last_frame.ip = index;
                     break;
@@ -404,6 +414,28 @@ namespace cppython {
                         last_frame.ip = index;
                     }else {
                         value_stack_.pop_back();
+                    }
+                    break;
+                }
+                case Op::GetIter: {
+                    Object* iter = value_stack_.back().as_obj();
+                    if ( auto* r_obj = dynamic_cast<RangeObject*>(iter) ){
+                        Value new_iter = Value::from_obj(r_obj->make_iter());
+                        value_stack_.pop_back();
+                        value_stack_.push_back(new_iter);
+                    }
+                    break;
+                }
+                case Op::ForIter: {
+                    Object* iter = value_stack_.back().as_obj();
+                    Value v;
+                    if ( auto* r_obj = dynamic_cast<IterObject*>(iter) ){
+                        if (r_obj->next(v)){
+                            value_stack_.push_back(v);
+                        } else {
+                            const std::size_t index = std::get<std::size_t>(instruction.operand);
+                            last_frame.ip = index;
+                        }
                     }
                     break;
                 }

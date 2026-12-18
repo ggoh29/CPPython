@@ -54,6 +54,10 @@ enum class Op {
     JumpIfFalse,
     JumpIfFalseOrPop,
     JumpIfTrueOrPop,
+
+    GetIter,
+    ForIter,
+
     Assert,
 };
 
@@ -116,6 +120,8 @@ inline std::string_view op_name(Op op) {
         case Op::JumpIfFalse:       return "JumpIfFalse";
         case Op::JumpIfTrueOrPop:   return "JumpIfTrueOrPop";
         case Op::JumpIfFalseOrPop:  return "JumpIfFalseOrPop";
+        case Op::GetIter:           return "GetIter";
+        case Op::ForIter:           return "ForIter";
         case Op::Assert:            return "Assert";
     }
     return "UnknownOp";

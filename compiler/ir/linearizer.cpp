@@ -3,7 +3,7 @@
 #include <ostream>
 #include <stdexcept>
 #include <utility>
-
+#include <iostream>
 namespace cppython {
 
 namespace {
@@ -63,6 +63,7 @@ Op aug_assign_token_to_op(TokenKind op) {
 LinearProgram Linearizer::linearize(const Module& mod) {
     program_ = LinearProgram{};
     program_.function_entry_id = create_function("<module>", {});
+    loop_stack_ = std::vector<LoopContext>{};
 
     for (const auto& stmt : mod.body) {
         emit_stmt(stmt.get(), program_.function_entry_id);
@@ -95,6 +96,14 @@ void Linearizer::emit_stmt(const Stmt* stmt, std::size_t fn_id) {
     if (auto* es = dynamic_cast<const ExprStmt*>(stmt)) {
         emit_expr(es->expr.get(), fn_id);
         emit(program_.function_entry_id, Instruction{Op::Pop});
+    }
+    else if (dynamic_cast<const BreakStmt*>(stmt)) {
+        LoopContext& context = loop_stack_.back();
+        context.break_jumps.push_back(emit(fn_id, Instruction{Op::Jump, 0}));
+    } 
+    else if (dynamic_cast<const ContinueStmt*>(stmt)) {
+        LoopContext& context = loop_stack_.back();
+        context.continue_jumps.push_back(emit(fn_id, Instruction{Op::Jump, 0}));
     }
     else if (auto* as = dynamic_cast<const AssignStmt*>(stmt)) {
         emit_expr(as->value.get(), fn_id);
@@ -162,6 +171,59 @@ void Linearizer::emit_stmt(const Stmt* stmt, std::size_t fn_id) {
         for (std::size_t idx : end_jumps){
             program_.functions[fn_id].code[idx].operand = end_idx;
         }
+    }
+    else if (auto* wh = dynamic_cast<const WhileStmt*>(stmt)) {
+        loop_stack_.push_back(LoopContext{fn_id, std::vector<std::size_t>{}, std::vector<std::size_t>{}});
+        std::size_t start = program_.functions[fn_id].code.size();
+        emit_expr(wh->cond.get(), fn_id);
+        std::size_t cond_false = emit(fn_id, Instruction{Op::JumpIfFalse, 0});
+        emit_stmt_list(wh->body, fn_id);
+        emit(fn_id, Instruction{Op::Jump, start});
+        program_.functions[fn_id].code[cond_false].operand = program_.functions[fn_id].code.size();
+        LoopContext& context = loop_stack_.back();
+        emit_stmt_list(wh->else_body, fn_id);
+        for (std::size_t idx : context.continue_jumps){
+            program_.functions[fn_id].code[idx].operand = start;
+        }
+        std::size_t end = program_.functions[fn_id].code.size();
+        for (std::size_t idx : context.break_jumps){
+            program_.functions[fn_id].code[idx].operand = end;
+        }
+        loop_stack_.pop_back();
+    }
+    else if (auto* fs = dynamic_cast<const ForStmt*>(stmt)) {
+        emit_expr(fs->iter.get(), fn_id);
+        emit(fn_id, Instruction(Op::GetIter));
+
+        std::size_t loop_start = program_.functions[fn_id].code.size();
+        std::size_t loop_exit = emit(fn_id, Instruction(Op::ForIter, 0));
+
+        auto* target = dynamic_cast<const NameExpr*>(fs->target.get());
+        emit(fn_id, Instruction{Op::StoreVar, target->name});
+
+        loop_stack_.push_back(LoopContext{fn_id, std::vector<std::size_t>{}, std::vector<std::size_t>{}});
+        emit_stmt_list(fs->body, fn_id);
+        emit(fn_id, Instruction(Op::Jump, loop_start));
+
+        LoopContext& context = loop_stack_.back();
+        for (std::size_t idx : context.continue_jumps){
+            program_.functions[fn_id].code[idx].operand = loop_start;
+        }
+        
+        program_.functions[fn_id].code[loop_exit].operand = program_.functions[fn_id].code.size();
+        emit_stmt_list(fs->else_body, fn_id);
+
+        if (context.break_jumps.size() != 0){
+            // This first one means I finished the loop normally, no cleanup, so we jump past these pops
+            std::size_t skip = emit(fn_id, Instruction{Op::Jump, 0});
+            std::size_t break_target = program_.functions[fn_id].code.size();
+            emit(fn_id, Instruction{Op::Pop});
+            for (std::size_t idx : context.break_jumps){
+                program_.functions[fn_id].code[idx].operand = break_target;
+            }
+            program_.functions[fn_id].code[skip].operand = program_.functions[fn_id].code.size();
+        } 
+        loop_stack_.pop_back();
     }
 }
 
