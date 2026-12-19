@@ -101,6 +101,20 @@ void Linearizer::emit_stmt_list(const std::vector<StmtPtr>& stmts, std::size_t f
     }
 }
 
+void Linearizer::emit_store_target(const Expr* target, std::size_t fn_id) {
+    // TODO: Assume the value to store is already on top of value_stack_.
+    // - ExprKind::Name: emit StoreVar(name).
+    // - ExprKind::Subscript: emit object, emit index, emit StoreSubscript
+    //   (matches your [value, object, index] stack order!).
+    // - ExprKind::Tuple / ExprKind::List: emit UnpackSequence(elements.size()),
+    //   then recursively call emit_store_target(el, fn_id) for each element left-to-right
+    //   (since UnpackSequence pushed them in reverse order, el[0] is on top!).
+    // Then StmtKind::Assign and StmtKind::For can both just call emit_store_target().
+    (void)target;
+    (void)fn_id;
+    throw std::runtime_error("TODO: Linearizer::emit_store_target");
+}
+
 void Linearizer::emit_stmt(const Stmt* stmt, std::size_t fn_id) {
     switch (stmt->kind) {
         case StmtKind::Expr: {
@@ -112,23 +126,36 @@ void Linearizer::emit_stmt(const Stmt* stmt, std::size_t fn_id) {
         case StmtKind::Assign: {
             const auto* as = static_cast<const AssignStmt*>(stmt);
             emit_expr(as->value.get(), fn_id);
-            if (as->target->kind != ExprKind::Name) {
-                throw std::runtime_error("TODO: non-name target in AssignStmt");
+            if (as->target->kind == ExprKind::Name) {
+                const auto* target = static_cast<const NameExpr*>(as->target.get());
+                emit(fn_id, Instruction{Op::StoreVar, target->name});
+            } 
+            else if (as->target->kind == ExprKind::Subscript) {
+                const auto* sub = static_cast<const SubscriptExpr*>(as->target.get());
+                emit_expr(sub->object.get(), fn_id);
+                emit_expr(sub->index.get(), fn_id);
+                emit(fn_id, Instruction{Op::StoreSubscript});
+            } 
+            else {
+                throw std::runtime_error("TODO: non-name target in AugAssignStmt");
             }
-            const auto* target = static_cast<const NameExpr*>(as->target.get());
-            emit(fn_id, Instruction{Op::StoreVar, target->name});
             break;
         }
         case StmtKind::AugAssign: {
             const auto* aug = static_cast<const AugAssignStmt*>(stmt);
-            if (aug->target->kind != ExprKind::Name) {
+            if (aug->target->kind == ExprKind::Name) {
+                const auto* target = static_cast<const NameExpr*>(aug->target.get());
+                emit(fn_id, Instruction{Op::LoadVar, target->name});
+                emit_expr(aug->value.get(), fn_id);
+                emit(fn_id, Instruction{aug_assign_token_to_op(aug->op)});
+                emit(fn_id, Instruction{Op::StoreVar, target->name});
+            } 
+            // else if (aug->target->kind == ExprKind::List) {
+            //     const auto* lst = static_cast<const ListExpr*>(lst->target.get());
+            // } 
+            else {
                 throw std::runtime_error("TODO: non-name target in AugAssignStmt");
             }
-            const auto* target = static_cast<const NameExpr*>(aug->target.get());
-            emit(fn_id, Instruction{Op::LoadVar, target->name});
-            emit_expr(aug->value.get(), fn_id);
-            emit(fn_id, Instruction{aug_assign_token_to_op(aug->op)});
-            emit(fn_id, Instruction{Op::StoreVar, target->name});
             break;
         }
         case StmtKind::Return: {
@@ -359,7 +386,11 @@ void Linearizer::emit_expr(const Expr* expr, std::size_t fn_id) {
             // throw std::runtime_error("TODO: ExprKind::Attr");
         }
         case ExprKind::Subscript: {
-            throw std::runtime_error("TODO: ExprKind::Subscript");
+            const auto* sub = static_cast<const SubscriptExpr*>(expr);
+            emit_expr(sub->object.get(), fn_id);
+            emit_expr(sub->index.get(), fn_id);
+            emit(fn_id, Instruction{Op::LoadSubscript});
+            break;
         }
         case ExprKind::List: {
             const auto* lst = static_cast<const ListExpr*>(expr);

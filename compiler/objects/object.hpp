@@ -16,6 +16,7 @@ enum class ObjectType : std::uint8_t  {
     Range,
     Iterator, 
     List,
+    Tuple,
     Set,
     Object,
 };

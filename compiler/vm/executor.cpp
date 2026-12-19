@@ -11,6 +11,7 @@
 #include "../objects/builtins.hpp"
 #include "../vm/builtins.hpp"
 #include "../objects/list.hpp"
+#include "../objects/tuple.hpp"
 
 namespace cppython {
 
@@ -210,21 +211,21 @@ namespace cppython {
             }
             const Instruction& instruction = lf.code[last_frame.ip++];
 
-            // std::cout << op_name(instruction.op) << " " << lf.name << " " << last_frame.fn_id << " " <<  last_frame.ip << std::endl;
+            std::cout << op_name(instruction.op) << " " << lf.name << " " << last_frame.fn_id << " " <<  last_frame.ip << std::endl;
             
-            // std::cout << "stack = [";
-            // for (auto& v : value_stack_){
-            //     print_value(v); 
-            //     std::cout << ",";
-            // };
-            // std::cout << "]" << std::endl;
-            // std::cout << "env_vars = {";
-            // for (const auto& [name, val] : cur_env->vars) {
-            //     std::cout << name << ": "; 
-            //     print_value(val); 
-            //     std::cout << ",";
-            // }
-            // std::cout << "}\n" << std::endl;
+            std::cout << "stack = [";
+            for (auto& v : value_stack_){
+                print_value(v); 
+                std::cout << ",";
+            };
+            std::cout << "]" << std::endl;
+            std::cout << "env_vars = {";
+            for (const auto& [name, val] : cur_env->vars) {
+                std::cout << name << ": "; 
+                print_value(val); 
+                std::cout << ",";
+            }
+            std::cout << "}\n" << std::endl;
 
             switch (instruction.op) {
                 case Op::PushInt: {
@@ -436,10 +437,11 @@ namespace cppython {
                         case ObjectType::Function :
                         case ObjectType::Builtin :
                         case ObjectType::Range :
+                        case ObjectType::Tuple :
                         case ObjectType::Set :
                         case ObjectType::Object :
                         {
-                            break;
+                            throw std::runtime_error("TODO: running ForIter against ObjectType that is not currently handled");
                         }
                     }
                     break;
@@ -456,13 +458,56 @@ namespace cppython {
                     value_stack_.push_back(Value::from_obj(l));
                     break;
                 }
+                case Op::BuildTuple: {
+                    // TODO:
+                    // Same slice + resize pattern as Op::BuildList:
+                    // 1. Read count = std::get<std::size_t>(instruction.operand).
+                    // 2. start_idx = value_stack_.size() - count.
+                    // 3. Construct new TupleObject(&value_stack_[start_idx], count)
+                    //    (or new TupleObject() when count == 0).
+                    // 4. value_stack_.resize(start_idx); push Value::from_obj(tup).
+                    throw std::runtime_error("TODO: Op::BuildTuple");
+                }
+                case Op::UnpackSequence: {
+                    // TODO:
+                    // 1. Read expected count = std::get<std::size_t>(instruction.operand).
+                    // 2. Pop sequence Value from value_stack_, check is_obj().
+                    // 3. Verify seq->len() == count (throw ValueError otherwise).
+                    //    (Or collect via make_iter() + next() to support any iterable.)
+                    // 4. Push elements in REVERSE order (count - 1 down to 0) so the first
+                    //    target emitted by emit_store_target() pops element 0 from top of stack.
+                    throw std::runtime_error("TODO: Op::UnpackSequence");
+                }
                 case Op::LoadSubscript: {
+                    Value idx = std::move(value_stack_.back());
+                    value_stack_.pop_back();
+                    if (!value_stack_.back().is_obj()){
+                        throw std::runtime_error("AttributeError: Trying to index subscript of a non object.");
+                    }
+                    Object* o = value_stack_.back().as_obj();
+                    value_stack_.pop_back();
+                    Value v = o->get_item(idx);
+                    value_stack_.push_back(v);
                     break;
                 }
                 case Op::StoreSubscript: {
+                    Value idx = std::move(value_stack_.back());
+                    value_stack_.pop_back();
+                    if (!value_stack_.back().is_obj()){
+                        throw std::runtime_error("AttributeError: Trying to index subscript of a non object.");
+                    }
+                    Object* o = value_stack_.back().as_obj();
+                    value_stack_.pop_back();
+                    Value v = value_stack_.back();
+                    value_stack_.pop_back();
+                    o->set_item(idx, v);
                     break;
+
                 }
                 case Op::LoadAttr: {
+                    if (!value_stack_.back().is_obj()){
+                        throw std::runtime_error("AttributeError: object has no attribute.");
+                    }
                     Object* o = value_stack_.back().as_obj();
                     std::string attr = std::get<std::string>(instruction.operand);
                     Value v = o->get_attr(attr);

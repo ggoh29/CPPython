@@ -60,6 +60,8 @@ enum class Op {
 
     // Containers & attributes
     BuildList,
+    BuildTuple,
+    UnpackSequence,
     LoadSubscript,
     StoreSubscript,
     LoadAttr,
@@ -129,6 +131,8 @@ inline std::string_view op_name(Op op) {
         case Op::GetIter:           return "GetIter";
         case Op::ForIter:           return "ForIter";
         case Op::BuildList:         return "BuildList";
+        case Op::BuildTuple:        return "BuildTuple";
+        case Op::UnpackSequence:    return "UnpackSequence";
         case Op::LoadSubscript:     return "LoadSubscript";
         case Op::StoreSubscript:    return "StoreSubscript";
         case Op::LoadAttr:          return "LoadAttr";

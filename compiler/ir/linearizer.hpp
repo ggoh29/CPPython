@@ -28,6 +28,7 @@ private:
     // push_back onto program_.functions never invalidate references.
     void emit_stmt(const Stmt* stmt, std::size_t fn_id);
     void emit_stmt_list(const std::vector<StmtPtr>& stmts, std::size_t fn_id);
+    void emit_store_target(const Expr* target, std::size_t fn_id);
     void emit_expr(const Expr* expr, std::size_t fn_id);
     void emit_expr_list(const std::vector<ExprPtr>& exprs, std::size_t fn_id);
     void push_context(std::size_t fn_id);
