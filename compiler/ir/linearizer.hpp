@@ -30,7 +30,8 @@ private:
     void emit_stmt_list(const std::vector<StmtPtr>& stmts, std::size_t fn_id);
     void emit_expr(const Expr* expr, std::size_t fn_id);
     void emit_expr_list(const std::vector<ExprPtr>& exprs, std::size_t fn_id);
-
+    void push_context(std::size_t fn_id);
+    void patch_idx_to_jump_to_end(std::size_t fn_id, std::size_t idx);
     LinearProgram program_;
     std::vector<LoopContext> loop_stack_;
 };

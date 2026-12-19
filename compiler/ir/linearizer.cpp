@@ -58,6 +58,7 @@ Op aug_assign_token_to_op(TokenKind op) {
     }
 }
 
+
 } // namespace
 
 LinearProgram Linearizer::linearize(const Module& mod) {
@@ -70,6 +71,15 @@ LinearProgram Linearizer::linearize(const Module& mod) {
     }
     return std::move(program_);
 }
+
+void Linearizer::push_context(std::size_t fn_id){
+    loop_stack_.push_back(LoopContext{fn_id, std::vector<std::size_t>{}, std::vector<std::size_t>{}});
+}
+
+void Linearizer::patch_idx_to_jump_to_end(std::size_t fn_id, std::size_t idx){
+    program_.functions[fn_id].code[idx].operand = program_.functions[fn_id].code.size();
+}
+
 
 std::size_t Linearizer::create_function(std::string name, std::vector<std::string> params) {
     std::size_t id = program_.functions.size();
@@ -95,7 +105,7 @@ void Linearizer::emit_stmt_list(const std::vector<StmtPtr>& stmts, std::size_t f
 void Linearizer::emit_stmt(const Stmt* stmt, std::size_t fn_id) {
     if (auto* es = dynamic_cast<const ExprStmt*>(stmt)) {
         emit_expr(es->expr.get(), fn_id);
-        emit(program_.function_entry_id, Instruction{Op::Pop});
+        emit(fn_id, Instruction{Op::Pop});
     }
     else if (dynamic_cast<const BreakStmt*>(stmt)) {
         LoopContext& context = loop_stack_.back();
@@ -134,6 +144,8 @@ void Linearizer::emit_stmt(const Stmt* stmt, std::size_t fn_id) {
     else if (auto* ret = dynamic_cast<const ReturnStmt*>(stmt)) {
         if (ret->value) {
             emit_expr(ret->value.get(), fn_id);
+        } else {
+            emit(fn_id, Instruction{Op::PushNone});
         }
         emit(fn_id, Instruction{Op::Return});
     }
@@ -173,14 +185,15 @@ void Linearizer::emit_stmt(const Stmt* stmt, std::size_t fn_id) {
         }
     }
     else if (auto* wh = dynamic_cast<const WhileStmt*>(stmt)) {
-        loop_stack_.push_back(LoopContext{fn_id, std::vector<std::size_t>{}, std::vector<std::size_t>{}});
+        push_context(fn_id);
         std::size_t start = program_.functions[fn_id].code.size();
         emit_expr(wh->cond.get(), fn_id);
         std::size_t cond_false = emit(fn_id, Instruction{Op::JumpIfFalse, 0});
         emit_stmt_list(wh->body, fn_id);
         emit(fn_id, Instruction{Op::Jump, start});
-        program_.functions[fn_id].code[cond_false].operand = program_.functions[fn_id].code.size();
-        LoopContext& context = loop_stack_.back();
+        patch_idx_to_jump_to_end(fn_id, cond_false);
+        LoopContext context = std::move(loop_stack_.back());
+        loop_stack_.pop_back();
         emit_stmt_list(wh->else_body, fn_id);
         for (std::size_t idx : context.continue_jumps){
             program_.functions[fn_id].code[idx].operand = start;
@@ -189,7 +202,6 @@ void Linearizer::emit_stmt(const Stmt* stmt, std::size_t fn_id) {
         for (std::size_t idx : context.break_jumps){
             program_.functions[fn_id].code[idx].operand = end;
         }
-        loop_stack_.pop_back();
     }
     else if (auto* fs = dynamic_cast<const ForStmt*>(stmt)) {
         emit_expr(fs->iter.get(), fn_id);
@@ -201,16 +213,17 @@ void Linearizer::emit_stmt(const Stmt* stmt, std::size_t fn_id) {
         auto* target = dynamic_cast<const NameExpr*>(fs->target.get());
         emit(fn_id, Instruction{Op::StoreVar, target->name});
 
-        loop_stack_.push_back(LoopContext{fn_id, std::vector<std::size_t>{}, std::vector<std::size_t>{}});
+        push_context(fn_id);
         emit_stmt_list(fs->body, fn_id);
         emit(fn_id, Instruction(Op::Jump, loop_start));
 
-        LoopContext& context = loop_stack_.back();
+        LoopContext context = std::move(loop_stack_.back());
+        loop_stack_.pop_back();
         for (std::size_t idx : context.continue_jumps){
             program_.functions[fn_id].code[idx].operand = loop_start;
         }
         
-        program_.functions[fn_id].code[loop_exit].operand = program_.functions[fn_id].code.size();
+        patch_idx_to_jump_to_end(fn_id, loop_exit);
         emit_stmt_list(fs->else_body, fn_id);
 
         if (context.break_jumps.size() != 0){
@@ -221,9 +234,8 @@ void Linearizer::emit_stmt(const Stmt* stmt, std::size_t fn_id) {
             for (std::size_t idx : context.break_jumps){
                 program_.functions[fn_id].code[idx].operand = break_target;
             }
-            program_.functions[fn_id].code[skip].operand = program_.functions[fn_id].code.size();
-        } 
-        loop_stack_.pop_back();
+            patch_idx_to_jump_to_end(fn_id, skip);
+        }
     }
 }
 

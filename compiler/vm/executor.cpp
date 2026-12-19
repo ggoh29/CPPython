@@ -209,21 +209,21 @@ namespace cppython {
             }
             const Instruction& instruction = lf.code[last_frame.ip++];
 
-            std::cout << op_name(instruction.op) << " " << lf.name << " " << last_frame.fn_id << " " <<  last_frame.ip << std::endl;
+            // std::cout << op_name(instruction.op) << " " << lf.name << " " << last_frame.fn_id << " " <<  last_frame.ip << std::endl;
             
-            std::cout << "stack = [";
-            for (auto& v : value_stack_){
-                print_value(v); 
-                std::cout << ",";
-            };
-            std::cout << "]" << std::endl;
-            std::cout << "env_vars = {";
-            for (const auto& [name, val] : cur_env->vars) {
-                std::cout << name << ": "; 
-                print_value(val); 
-                std::cout << ",";
-            }
-            std::cout << "}\n" << std::endl;
+            // std::cout << "stack = [";
+            // for (auto& v : value_stack_){
+            //     print_value(v); 
+            //     std::cout << ",";
+            // };
+            // std::cout << "]" << std::endl;
+            // std::cout << "env_vars = {";
+            // for (const auto& [name, val] : cur_env->vars) {
+            //     std::cout << name << ": "; 
+            //     print_value(val); 
+            //     std::cout << ",";
+            // }
+            // std::cout << "}\n" << std::endl;
 
             switch (instruction.op) {
                 case Op::PushInt: {
@@ -419,22 +419,35 @@ namespace cppython {
                 }
                 case Op::GetIter: {
                     Object* iter = value_stack_.back().as_obj();
-                    if ( auto* r_obj = dynamic_cast<RangeObject*>(iter) ){
-                        Value new_iter = Value::from_obj(r_obj->make_iter());
-                        value_stack_.pop_back();
-                        value_stack_.push_back(new_iter);
-                    }
+                    Value new_iter = Value::from_obj(iter->make_iter());
+                    value_stack_.pop_back();
+                    value_stack_.push_back(new_iter);
                     break;
                 }
                 case Op::ForIter: {
                     Object* iter = value_stack_.back().as_obj();
                     Value v;
-                    if ( auto* r_obj = dynamic_cast<IterObject*>(iter) ){
-                        if (r_obj->next(v)){
-                            value_stack_.push_back(v);
-                        } else {
-                            const std::size_t index = std::get<std::size_t>(instruction.operand);
-                            last_frame.ip = index;
+                    switch (iter->type){
+                        case ObjectType::Iterator : {
+                            auto* r_obj = static_cast<IterObject*>(iter);
+                            if (r_obj->next(v)){
+                                value_stack_.push_back(v);
+                            } else {
+                                value_stack_.pop_back();
+                                const std::size_t index = std::get<std::size_t>(instruction.operand);
+                                last_frame.ip = index;
+                            }
+                            break;
+                        }
+                        case ObjectType::Env :
+                        case ObjectType::Function :
+                        case ObjectType::Builtin :
+                        case ObjectType::Range :
+                        case ObjectType::List :
+                        case ObjectType::Set :
+                        case ObjectType::Object :
+                        {
+                            break;
                         }
                     }
                     break;
