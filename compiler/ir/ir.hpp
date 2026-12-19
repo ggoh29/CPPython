@@ -58,6 +58,12 @@ enum class Op {
     GetIter,
     ForIter,
 
+    // Containers & attributes
+    BuildList,
+    LoadSubscript,
+    StoreSubscript,
+    LoadAttr,
+
     Assert,
 };
 
@@ -122,6 +128,10 @@ inline std::string_view op_name(Op op) {
         case Op::JumpIfFalseOrPop:  return "JumpIfFalseOrPop";
         case Op::GetIter:           return "GetIter";
         case Op::ForIter:           return "ForIter";
+        case Op::BuildList:         return "BuildList";
+        case Op::LoadSubscript:     return "LoadSubscript";
+        case Op::StoreSubscript:    return "StoreSubscript";
+        case Op::LoadAttr:          return "LoadAttr";
         case Op::Assert:            return "Assert";
     }
     return "UnknownOp";

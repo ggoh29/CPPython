@@ -10,6 +10,7 @@
 #include "../objects/range.hpp"
 #include "../objects/builtins.hpp"
 #include "../vm/builtins.hpp"
+#include "../objects/list.hpp"
 
 namespace cppython {
 
@@ -356,16 +357,7 @@ namespace cppython {
                     value_stack_.pop_back();
                     Value lhs = value_stack_.back();
                     value_stack_.pop_back();
-                    bool eq = false;
-                    if (is_numeric(lhs) && is_numeric(rhs)) {
-                        eq = exec_binary_numeric(Op::CompareEq, lhs, rhs).as_bool();
-                    } else if (lhs.tag == rhs.tag) {
-                        if (lhs.is_none()) {
-                            eq = true;
-                        } else if (lhs.is_obj()) {
-                            eq = (lhs.as_obj() == rhs.as_obj());
-                        }
-                    }
+                    bool eq = values_equal(lhs, rhs);
                     value_stack_.push_back(Value::from_bool(
                         instruction.op == Op::CompareEq ? eq : !eq
                     ));
@@ -428,7 +420,8 @@ namespace cppython {
                     Object* iter = value_stack_.back().as_obj();
                     Value v;
                     switch (iter->type){
-                        case ObjectType::Iterator : {
+                        case ObjectType::Iterator : 
+                        case ObjectType::List : {
                             auto* r_obj = static_cast<IterObject*>(iter);
                             if (r_obj->next(v)){
                                 value_stack_.push_back(v);
@@ -443,13 +436,38 @@ namespace cppython {
                         case ObjectType::Function :
                         case ObjectType::Builtin :
                         case ObjectType::Range :
-                        case ObjectType::List :
                         case ObjectType::Set :
                         case ObjectType::Object :
                         {
                             break;
                         }
                     }
+                    break;
+                }
+                case Op::BuildList: {
+                    std::size_t arg_size = std::get<std::size_t>(instruction.operand);
+                    ListObject* l = new ListObject(arg_size);
+                    std::size_t start_idx = value_stack_.size() - arg_size;
+
+                    for (std::size_t i = start_idx; i < value_stack_.size(); ++i) {
+                        l->append(std::move(value_stack_[i]));
+                    }
+                    value_stack_.resize(start_idx);
+                    value_stack_.push_back(Value::from_obj(l));
+                    break;
+                }
+                case Op::LoadSubscript: {
+                    break;
+                }
+                case Op::StoreSubscript: {
+                    break;
+                }
+                case Op::LoadAttr: {
+                    Object* o = value_stack_.back().as_obj();
+                    std::string attr = std::get<std::string>(instruction.operand);
+                    Value v = o->get_attr(attr);
+                    value_stack_.pop_back();
+                    value_stack_.push_back(v);
                     break;
                 }
                 case Op::Assert: {

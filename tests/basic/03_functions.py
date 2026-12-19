@@ -39,11 +39,19 @@ def add_one(x):
     return x + 1
 
 
-# def transform_list(xs, fn):
-#     out = []
-#     for x in xs:
-#         out.append(fn(x))
-#     return out
+def transform_list(xs, fn):
+    out = []
+    for x in xs:
+        out.append(fn(x))
+    return out
+
+
+def transform_list_2(xs, fn):
+    out = [1,2,3]
+    for x in xs:
+        out.append(fn(x))
+    return out
+
 
 
 assert fib_rec(0) == 0
@@ -62,4 +70,4 @@ assert shadow_global(100) == 101
 assert SCALE == 10
 
 assert apply_twice(add_one, 5) == 7
-# assert transform_list([1, 2, 3], add_one) == [2, 3, 4]
+assert transform_list([1, 2, 3], add_one) == [2,3,4]
