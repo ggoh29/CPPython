@@ -1,5 +1,6 @@
 #pragma once
 
+#include "hash.hpp"
 #include "iterobject.hpp"
 #include "object.hpp"
 #include "value.hpp"
@@ -73,12 +74,7 @@ public:
 
     std::uint64_t hash() const {
         if (!has_hash_) {
-            std::uint64_t h = 14695981039346656037ULL; // FNV-1a 64-bit offset basis
-            for (std::size_t i = 0; i < size_; ++i) {
-                h ^= static_cast<unsigned char>(data_[i]);
-                h *= 1099511628211ULL; // FNV-1a 64-bit prime
-            }
-            hash_ = h;
+            hash_ = fasthash64(data_, size_);
             has_hash_ = true;
         }
         return hash_;
