@@ -12,6 +12,7 @@
 #include "../vm/builtins.hpp"
 #include "../objects/list.hpp"
 #include "../objects/tuple.hpp"
+#include "../objects/string.hpp"
 
 namespace cppython {
 
@@ -244,7 +245,10 @@ namespace cppython {
                     break;
                 }
                 case Op::PushString: {
-                    break;
+                    // TODO:
+                    // 1. Extract const auto& s = std::get<std::string>(instruction.operand).
+                    // 2. Push Value::from_obj(new StringObject(s)) onto value_stack_.
+                    throw std::runtime_error("TODO: Op::PushString");
                 }
                 case Op::PushNone: {
                     value_stack_.push_back(Value::none());
@@ -438,6 +442,7 @@ namespace cppython {
                         case ObjectType::Builtin :
                         case ObjectType::Range :
                         case ObjectType::Tuple :
+                        case ObjectType::String :
                         case ObjectType::Set :
                         case ObjectType::Object :
                         {
@@ -459,24 +464,28 @@ namespace cppython {
                     break;
                 }
                 case Op::BuildTuple: {
-                    // TODO:
-                    // Same slice + resize pattern as Op::BuildList:
-                    // 1. Read count = std::get<std::size_t>(instruction.operand).
-                    // 2. start_idx = value_stack_.size() - count.
-                    // 3. Construct new TupleObject(&value_stack_[start_idx], count)
-                    //    (or new TupleObject() when count == 0).
-                    // 4. value_stack_.resize(start_idx); push Value::from_obj(tup).
-                    throw std::runtime_error("TODO: Op::BuildTuple");
+                    std::size_t arg_size = std::get<std::size_t>(instruction.operand);
+                    std::size_t start_idx = value_stack_.size() - arg_size;
+                    TupleObject* tple = new TupleObject(value_stack_.data() + start_idx, arg_size);
+                    value_stack_.resize(start_idx);
+                    value_stack_.push_back(Value::from_obj(tple));
+                    break;
                 }
                 case Op::UnpackSequence: {
-                    // TODO:
-                    // 1. Read expected count = std::get<std::size_t>(instruction.operand).
-                    // 2. Pop sequence Value from value_stack_, check is_obj().
-                    // 3. Verify seq->len() == count (throw ValueError otherwise).
-                    //    (Or collect via make_iter() + next() to support any iterable.)
-                    // 4. Push elements in REVERSE order (count - 1 down to 0) so the first
-                    //    target emitted by emit_store_target() pops element 0 from top of stack.
-                    throw std::runtime_error("TODO: Op::UnpackSequence");
+                    std::size_t size = std::get<std::size_t>(instruction.operand);
+                    Value v = value_stack_.back();
+                    value_stack_.pop_back();
+                    if(!v.is_obj()){
+                        throw std::runtime_error("Trying to unpack non object!");
+                    }
+                    Object *o = static_cast<Object*>(v.as_obj());
+                    if ((o->len()) != size){
+                        throw std::runtime_error("Trying to unpack an object of size " + std::to_string(o->len()) + " into " + std::to_string(size) + " elements!");
+                    }
+                    for ( ; size --> 0 ; ){
+                        value_stack_.push_back(o->get_item(Value::from_int(size)));
+                    }
+                    break;
                 }
                 case Op::LoadSubscript: {
                     Value idx = std::move(value_stack_.back());

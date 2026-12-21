@@ -8,19 +8,19 @@
 #     return xs
 
 
-def binary_search(xs, target):
-    lo = 0
-    hi = len(xs) - 1
-    while lo <= hi:
-        mid = (lo + hi) // 2
-        val = xs[mid]
-        if val == target:
-            return mid
-        elif val < target:
-            lo = mid + 1
-        else:
-            hi = mid - 1
-    return -1
+# def binary_search(xs, target):
+#     lo = 0
+#     hi = len(xs) - 1
+#     while lo <= hi:
+#         mid = (lo + hi) // 2
+#         val = xs[mid]
+#         if val == target:
+#             return mid
+#         elif val < target:
+#             lo = mid + 1
+#         else:
+#             hi = mid - 1
+#     return -1
 
 # def min_max(xs):
 #     lo = xs[0]
@@ -35,13 +35,6 @@ def binary_search(xs, target):
 
 # def swap_ends(xs):
 #     xs[0], xs[-1] = xs[-1], xs[0]
-
-
-# def repeat_str(s, count):
-#     res = ""
-#     for _ in range(count):
-#         res += s
-#     return res
 
 
 # def test_lists_and_tuples():
@@ -73,15 +66,21 @@ def binary_search(xs, target):
 #     assert len(one_t) == 1
 #     assert one_t[0] == 99
 
+def repeat_str(s, count):
+    res = ""
+    for _ in range(count):
+        res += s
+    return res
 
-# def test_strings():
-#     s = repeat_str("ab", 3)
-#     assert s == "ababab"
-#     assert len(s) == 6
-#     assert s[0] == "a"
-#     assert s[1] == "b"
-#     assert s[-1] == "b"
+def test_strings():
+    s = repeat_str("ab", 3)
+    assert s == "ababab"
+    assert len(s) == 6
+    assert s[0] == "a"
+    assert s[1] == "b"
+    assert s[-1] == "b"
 
 
 # test_lists_and_tuples()
-# test_strings()
+test_strings()
+

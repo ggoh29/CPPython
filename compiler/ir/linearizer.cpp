@@ -102,17 +102,26 @@ void Linearizer::emit_stmt_list(const std::vector<StmtPtr>& stmts, std::size_t f
 }
 
 void Linearizer::emit_store_target(const Expr* target, std::size_t fn_id) {
-    // TODO: Assume the value to store is already on top of value_stack_.
-    // - ExprKind::Name: emit StoreVar(name).
-    // - ExprKind::Subscript: emit object, emit index, emit StoreSubscript
-    //   (matches your [value, object, index] stack order!).
-    // - ExprKind::Tuple / ExprKind::List: emit UnpackSequence(elements.size()),
-    //   then recursively call emit_store_target(el, fn_id) for each element left-to-right
-    //   (since UnpackSequence pushed them in reverse order, el[0] is on top!).
-    // Then StmtKind::Assign and StmtKind::For can both just call emit_store_target().
-    (void)target;
-    (void)fn_id;
-    throw std::runtime_error("TODO: Linearizer::emit_store_target");
+    if (target->kind == ExprKind::Name) {
+        const auto* tgt = static_cast<const NameExpr*>(target);
+        emit(fn_id, Instruction{Op::StoreVar, tgt->name});
+    } 
+    else if (target->kind == ExprKind::Subscript) {
+        const auto* sub = static_cast<const SubscriptExpr*>(target);
+        emit_expr(sub->object.get(), fn_id);
+        emit_expr(sub->index.get(), fn_id);
+        emit(fn_id, Instruction{Op::StoreSubscript});
+    } 
+    else if (target->kind == ExprKind::Tuple) {
+        const auto* tple = static_cast<const TupleExpr*>(target);
+        emit(fn_id, Instruction{Op::UnpackSequence, tple->elements.size()});
+        for (const auto& element : tple->elements){
+            emit_store_target(element.get(), fn_id);
+        }
+    }
+    else {
+        throw std::runtime_error("TODO: non-name target in AugAssignStmt");
+    }
 }
 
 void Linearizer::emit_stmt(const Stmt* stmt, std::size_t fn_id) {
@@ -126,19 +135,7 @@ void Linearizer::emit_stmt(const Stmt* stmt, std::size_t fn_id) {
         case StmtKind::Assign: {
             const auto* as = static_cast<const AssignStmt*>(stmt);
             emit_expr(as->value.get(), fn_id);
-            if (as->target->kind == ExprKind::Name) {
-                const auto* target = static_cast<const NameExpr*>(as->target.get());
-                emit(fn_id, Instruction{Op::StoreVar, target->name});
-            } 
-            else if (as->target->kind == ExprKind::Subscript) {
-                const auto* sub = static_cast<const SubscriptExpr*>(as->target.get());
-                emit_expr(sub->object.get(), fn_id);
-                emit_expr(sub->index.get(), fn_id);
-                emit(fn_id, Instruction{Op::StoreSubscript});
-            } 
-            else {
-                throw std::runtime_error("TODO: non-name target in AugAssignStmt");
-            }
+            emit_store_target(as->target.get(), fn_id);
             break;
         }
         case StmtKind::AugAssign: {
@@ -399,7 +396,10 @@ void Linearizer::emit_expr(const Expr* expr, std::size_t fn_id) {
             break;
         }
         case ExprKind::Tuple: {
-            throw std::runtime_error("TODO: ExprKind::Tuple");
+            const auto* tple = static_cast<const TupleExpr*>(expr);
+            emit_expr_list(tple->elements, fn_id);
+            emit(fn_id, Instruction{Op::BuildTuple, tple->elements.size()});
+            break;
         }
         case ExprKind::Dict: {
             throw std::runtime_error("TODO: ExprKind::Dict");

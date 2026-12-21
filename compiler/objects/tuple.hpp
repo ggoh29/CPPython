@@ -35,14 +35,13 @@ public:
     TupleObject() : Object(ObjectType::Tuple) {}
 
     TupleObject(const Value* items, std::size_t count) : Object(ObjectType::Tuple) {
-        // TODO:
-        // If count > 0:
-        // 1. Allocate exact count * sizeof(Value) bytes with std::malloc.
-        // 2. If nullptr, throw std::bad_alloc().
-        // 3. Copy items into data_ (std::memcpy is safe since Value is trivially copyable).
-        // 4. Set size_ = count.
-        (void)items;
-        (void)count;
+        if (count == 0) {
+            return;
+        }
+        void* raw = std::malloc(count * sizeof(Value));
+        data_ = static_cast<Value*>(raw);
+        std::memcpy(data_, items, count * sizeof(Value));
+        size_ = count;
     }
 
     ~TupleObject() override {
@@ -67,11 +66,10 @@ public:
     }
 
     Value get_item(const Value& key) override {
-        // TODO:
-        // 1. Check key.is_int() (throw TypeError otherwise).
-        // 2. Return data_[normalize_index(key.as_int())].
-        (void)key;
-        throw std::runtime_error("TODO: TupleObject::get_item");
+        if (!key.is_int()) {
+            throw std::runtime_error("TypeError: tuple indices must be integers");
+        }
+        return data_[normalize_index(key.as_int())];
     }
 
     bool equals(const Object* other) const override {
