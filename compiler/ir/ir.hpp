@@ -64,9 +64,11 @@ enum class Op {
     BuildList,
     BuildTuple,
     BuildSet,
+    BuildDict,
     UnpackSequence,
     LoadSubscript,
     StoreSubscript,
+    DeleteSubscript,
     LoadAttr,
 
     Assert,
@@ -138,9 +140,11 @@ inline std::string_view op_name(Op op) {
         case Op::BuildList:         return "BuildList";
         case Op::BuildTuple:        return "BuildTuple";
         case Op::BuildSet:          return "BuildSet";
+        case Op::BuildDict:         return "BuildDict";
         case Op::UnpackSequence:    return "UnpackSequence";
         case Op::LoadSubscript:     return "LoadSubscript";
         case Op::StoreSubscript:    return "StoreSubscript";
+        case Op::DeleteSubscript:   return "DeleteSubscript";
         case Op::LoadAttr:          return "LoadAttr";
         case Op::Assert:            return "Assert";
     }

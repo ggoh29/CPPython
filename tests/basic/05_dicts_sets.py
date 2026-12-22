@@ -75,4 +75,5 @@
 #     assert dedup_preserve_order([3, 1, 2, 1, 3, 4, 2]) == [3, 1, 2, 4]
 
 f = {1,2,3}
+dct = {1:2, "a":3}
 # test_dicts_and_sets()

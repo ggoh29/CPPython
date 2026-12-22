@@ -22,6 +22,7 @@ enum class ObjectType : std::uint8_t  {
     Tuple,
     String,
     Set,
+    Dict,
     Object,
 };
 class IterObject;
@@ -35,6 +36,7 @@ class Object {
         virtual Value get_attr(const std::string& name) { throw std::runtime_error("AttributeError: object has no attribute '" + name + "'"); }
         virtual Value get_item(const Value&) { throw std::runtime_error("TypeError: object is not subscriptable"); }
         virtual void set_item(const Value&, const Value&) { throw std::runtime_error("TypeError: object does not support item assignment"); }
+        virtual void del_item(const Value&) { throw std::runtime_error("TypeError: object does not support item deletion"); }
         virtual std::size_t len() const { throw std::runtime_error("TypeError: object has no len()"); }
         virtual bool equals(const Object* other) const { return this == other; }
         virtual bool is_truthy() const { return true; }

@@ -13,6 +13,7 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
+#include <iostream>
 
 namespace cppython {
 
@@ -97,12 +98,12 @@ public:
         while( true ){
             switch(entries_[idx].state){
                 case SetSlotState::Empty: {
-                    idx = (tombstone_hash < capacity_) ? idx : tombstone_hash;
+                    idx = (tombstone_hash < capacity_) ? tombstone_hash : idx;
                     entries_[idx].key = key;
                     entries_[idx].state = SetSlotState::Occupied;
                     entries_[idx].hash = hash;
                     size_++;
-                    filled_ += (tombstone_hash < capacity_) ? 1 : 0;
+                    filled_ += (tombstone_hash < capacity_) ? 0 : 1;
                     return;
                 }
                 case SetSlotState::Tombstone: {

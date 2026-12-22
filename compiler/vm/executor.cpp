@@ -14,6 +14,7 @@
 #include "../objects/tuple.hpp"
 #include "../objects/string.hpp"
 #include "../objects/set.hpp"
+#include "../objects/dict.hpp"
 
 namespace cppython {
 
@@ -473,6 +474,7 @@ namespace cppython {
                         case ObjectType::Tuple :
                         case ObjectType::String :
                         case ObjectType::Set :
+                        case ObjectType::Dict :
                         case ObjectType::Object :
                         {
                             throw std::runtime_error("TODO: running ForIter against ObjectType that is not currently handled");
@@ -512,6 +514,11 @@ namespace cppython {
                     value_stack_.resize(start_idx);
                     value_stack_.push_back(Value::from_obj(set));
                     break;
+                }
+                case Op::BuildDict: {
+                    // TODO: pop 2 * pair_count values (k0, v0, k1, v1, ...) left-to-right,
+                    // insert into a new DictObject via set_item(k, v), and push it.
+                    throw std::runtime_error("TODO: Op::BuildDict");
                 }
                 case Op::UnpackSequence: {
                     std::size_t size = std::get<std::size_t>(instruction.operand);
@@ -554,6 +561,10 @@ namespace cppython {
                     o->set_item(idx, v);
                     break;
 
+                }
+                case Op::DeleteSubscript: {
+                    // TODO: pop key, pop obj, check is_obj(), call o->del_item(key).
+                    throw std::runtime_error("TODO: Op::DeleteSubscript");
                 }
                 case Op::LoadAttr: {
                     if (!value_stack_.back().is_obj()){
