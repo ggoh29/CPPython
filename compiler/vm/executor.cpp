@@ -516,9 +516,17 @@ namespace cppython {
                     break;
                 }
                 case Op::BuildDict: {
-                    // TODO: pop 2 * pair_count values (k0, v0, k1, v1, ...) left-to-right,
-                    // insert into a new DictObject via set_item(k, v), and push it.
-                    throw std::runtime_error("TODO: Op::BuildDict");
+                    std::size_t arg_size = std::get<std::size_t>(instruction.operand);
+                    std::size_t start_idx = value_stack_.size() - (arg_size * 2);
+                    DictObject* dict = new DictObject(arg_size);
+                    
+                    for (std::size_t i = start_idx; i < value_stack_.size(); ++i) {
+                        dict->set_item(std::move(value_stack_[i]), std::move(value_stack_[i+1]));
+                    }
+                    
+                    value_stack_.resize(start_idx);
+                    value_stack_.push_back(Value::from_obj(dict));
+                    break;
                 }
                 case Op::UnpackSequence: {
                     std::size_t size = std::get<std::size_t>(instruction.operand);

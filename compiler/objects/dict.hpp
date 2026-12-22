@@ -36,19 +36,38 @@ private:
     std::size_t size_ = 0;            // live (alive == true) entries
 
     void rehash(std::size_t min_cap) {
-        // TODO:
-        // 1. new_table_cap = (min_cap < 8) ? 8 : std::bit_ceil(min_cap);
-        //    new_entries_cap = (new_table_cap * 2) / 3;
-        // 2. Allocate new_indices (std::int32_t[new_table_cap], filled with kEmpty)
-        //    and new_entries (DictEntry[new_entries_cap]) with std::malloc + nullptr checks.
-        // 3. Walk old entries_[0..n_entries_): for each entry with alive == true,
-        //    append it to new_entries[new_n] (preserving insertion order), then
-        //    linear-probe new_indices from entry.hash & (new_table_cap - 1) for kEmpty
-        //    and store static_cast<std::int32_t>(new_n). Increment new_n.
-        // 4. std::free(indices_) and std::free(entries_); update all fields
-        //    (n_entries_ = new_n, size_ = new_n).
-        (void)min_cap;
-        throw std::runtime_error("TODO: DictObject::rehash");
+        std::size_t new_table_cap = (min_cap < 8) ? 8 : std::bit_ceil(min_cap);
+        std::size_t new_entries_cap = (new_table_cap * 2) / 3;
+        std::int32_t indices[new_table_cap];
+        std::int32_t new_table_cap_32 = static_cast<std::int32_t>(new_table_cap);
+        for (std::int32_t i; i < new_table_cap_32; i++){
+            indices[i] = -1;
+        }
+        DictEntry* new_entries = static_cast<DictEntry*>(std::malloc(new_entries_cap * sizeof(DictEntry)));
+        if (new_entries == nullptr) {
+            throw std::bad_alloc();
+        }
+        if (table_cap_ > 0){
+            std::int32_t table_cap_32 = static_cast<std::int32_t>(table_cap_);
+            for (std::int32_t i = 0; i < table_cap_32; i++ ){
+                if( !entries_[i].alive ){
+                    continue;
+                }
+                std::size_t idx = entries_[i].hash & (new_table_cap - 1);
+                while (indices_[idx] == -1) {
+                    idx = (idx + 1) & (new_table_cap - 1);
+                }
+                indices_[idx] = i;
+                new_entries[i] = entries_[i];
+            }
+        }
+        std::free(indices_);
+        std::free(entries_);
+        indices_ = indices;
+        entries_ = new_entries;
+        table_cap_ = new_table_cap;
+        entries_cap_ = new_entries_cap;
+        n_entries_ = size_;
     }
 
 public:
@@ -87,64 +106,141 @@ public:
     }
 
     Value get_item(const Value& key) override {
-        // TODO:
-        // 1. If table_cap_ == 0, throw KeyError.
-        // 2. Compute h = hash_value(key), mask = table_cap_ - 1, idx = h & mask.
-        // 3. Linear-probe indices_[idx]:
-        //    - kEmpty: throw KeyError.
-        //    - kDummy: continue probing.
-        //    - >= 0: look up entries_[slot]; if hash matches && values_equal(entry.key, key),
-        //      return entry.value.
-        (void)key;
-        throw std::runtime_error("TODO: DictObject::get_item");
+        if(table_cap_ == 0){
+            throw std::runtime_error("KeyError! dict does not contain key");
+        }
+        std::size_t hash = hash_value(key);
+        std::size_t mask = table_cap_ - 1;
+        std::size_t idx = hash & mask;
+        while( true ){
+            if (indices_[idx] == kEmpty){
+                throw std::runtime_error("KeyError! dict does not contain key");
+            }
+            else if (indices_[idx] == kDummy){}
+            else {
+                if ((entries_[indices_[idx]].hash == hash) && (values_equal(entries_[indices_[idx]].key, key))){
+                    return entries_[indices_[idx]].key;
+                }
+            }
+            idx = (idx + 1) & mask;
+        }
     }
 
     void set_item(const Value& key, const Value& val) override {
-        // TODO:
-        // 1. Compute h = hash_value(key) before any rehash (in case key is unhashable).
-        // 2. If table_cap_ == 0 or n_entries_ >= entries_cap_, rehash based on live size_
-        //    (e.g. (size_ + 1) * 3 > table_cap_ ? table_cap_ * 2 : table_cap_) so pure
-        //    insert/delete churn compacts holes without growing memory forever.
-        // 3. Linear-probe indices_[idx] from h & (table_cap_ - 1), remembering the first kDummy:
-        //    - >= 0: if entries_[slot].hash == h && values_equal(entries_[slot].key, key),
-        //      overwrite entries_[slot].value = val and return.
-        //    - kEmpty: append DictEntry{h, key, val, true} at entries_[n_entries_],
-        //      store static_cast<std::int32_t>(n_entries_) into the remembered kDummy
-        //      (if any) or this kEmpty slot, increment n_entries_ and size_.
-        (void)key;
-        (void)val;
-        throw std::runtime_error("TODO: DictObject::set_item");
+        std::size_t hash = hash_value(key);
+        if((table_cap_ == 0) || (n_entries_ >= entries_cap_)){
+            rehash((size_ + 1) * 3 > table_cap_ ? table_cap_ * 2 : table_cap_);
+        }
+        std::size_t mask = table_cap_ - 1;
+        std::size_t idx = hash & mask;
+        std::size_t tombstone_hash = table_cap_;
+        while( true ){
+            if (indices_[idx] == kEmpty){
+                idx = (tombstone_hash < table_cap_) ? tombstone_hash : idx;
+                indices_[idx] = static_cast<std::int32_t>(n_entries_);
+                entries_[n_entries_] = DictEntry{hash, key, val, true};
+                size_++;
+                n_entries_ += (tombstone_hash < table_cap_) ? 0 : 1;
+                break;
+            }
+            else if (indices_[idx] == kDummy){
+                if (tombstone_hash < table_cap_){
+                    tombstone_hash = idx;
+                }
+            }
+            else {
+                if ((entries_[indices_[idx]].hash == hash) && (values_equal(entries_[indices_[idx]].key, key))){
+                    return;
+                }
+            }
+            idx = (idx + 1) & mask;
+        }
     }
 
     void del_item(const Value& key) override {
-        // TODO:
-        // 1. If table_cap_ == 0, throw KeyError.
-        // 2. Compute h = hash_value(key) and linear-probe indices_ from h & (table_cap_ - 1):
-        //    - kEmpty: throw KeyError.
-        //    - kDummy: continue probing.
-        //    - >= 0: if entries_[slot].hash == h && values_equal(entries_[slot].key, key),
-        //      mark entries_[slot].alive = false, set indices_[idx] = kDummy,
-        //      decrement size_ (keep n_entries_ unchanged), return.
-        (void)key;
-        throw std::runtime_error("TODO: DictObject::del_item");
+        if(table_cap_ == 0){
+            throw std::runtime_error("KeyError! dict does not contain key");
+        }
+        std::size_t hash = hash_value(key);
+        std::size_t mask = table_cap_ - 1;
+        std::size_t idx = hash & mask;
+        while( true ){
+            if (indices_[idx] == kEmpty){
+                throw std::runtime_error("KeyError! dict does not contain key");
+            }
+            else if (indices_[idx] == kDummy){}
+            else {
+                if ((entries_[indices_[idx]].hash == hash) && (values_equal(entries_[indices_[idx]].key, key))){
+                    entries_[indices_[idx]].alive = false;
+                    indices_[idx] = kDummy;
+                    size_--;
+                    return;
+                }
+            }
+            idx = (idx + 1) & mask;
+        }
     }
 
     bool contains(const Value& key) const override {
-        // TODO:
-        // Same lookup probe as get_item, returning true on match and false on kEmpty / empty table.
-        (void)key;
-        throw std::runtime_error("TODO: DictObject::contains");
+                if(table_cap_ == 0){
+            throw std::runtime_error("KeyError! dict does not contain key");
+        }
+        std::size_t hash = hash_value(key);
+        std::size_t mask = table_cap_ - 1;
+        std::size_t idx = hash & mask;
+        while( true ){
+            if (indices_[idx] == kEmpty){
+                return false;
+            }
+            else if (indices_[idx] == kDummy){}
+            else {
+                if ((entries_[indices_[idx]].hash == hash) && (values_equal(entries_[indices_[idx]].key, key))){
+                    return true;
+                }
+            }
+            idx = (idx + 1) & mask;
+        }
     }
 
     bool equals(const Object* other) const override {
-        // TODO:
-        // 1. If this == other, return true.
-        // 2. If other == nullptr || other->type != ObjectType::Dict, return false.
-        // 3. Cast to const DictObject* rhs; if size_ != rhs->size_, return false.
-        // 4. For each alive entry in entries_[0..n_entries_), check that rhs contains entry.key
-        //    and values_equal(entry.value, rhs_value).
-        (void)other;
-        throw std::runtime_error("TODO: DictObject::equals");
+        if (this == other) {
+            return true;
+        }
+        if (other == nullptr || other->type != ObjectType::Dict) {
+            return false;
+        }
+        const auto* rhs = static_cast<const DictObject*>(other);
+        if (size_ != rhs->size_) {
+            return false;
+        }
+        if (size_ == 0) {
+            return true;
+        }
+        std::size_t rhs_mask = rhs->table_cap_ - 1;
+        for (std::size_t i = 0; i < n_entries_; ++i) {
+            if (!entries_[i].alive) {
+                continue;
+            }
+            const DictEntry& entry = entries_[i];
+            std::size_t idx = entry.hash & rhs_mask;
+            while (true) {
+                std::int32_t slot = rhs->indices_[idx];
+                if (slot == kEmpty) {
+                    return false;
+                }
+                if (slot != kDummy) {
+                    const DictEntry& rhs_entry = rhs->entries_[slot];
+                    if (rhs_entry.hash == entry.hash && values_equal(rhs_entry.key, entry.key)) {
+                        if (!values_equal(rhs_entry.value, entry.value)) {
+                            return false;
+                        }
+                        break;
+                    }
+                }
+                idx = (idx + 1) & rhs_mask;
+            }
+        }
+        return true;
     }
 
     IterObject* make_iter() override;

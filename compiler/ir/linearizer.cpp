@@ -402,7 +402,13 @@ void Linearizer::emit_expr(const Expr* expr, std::size_t fn_id) {
             break;
         }
         case ExprKind::Dict: {
-            throw std::runtime_error("TODO: ExprKind::Dict");
+            const auto* dict = static_cast<const DictExpr*>(expr);
+            for (const auto& [key, value] : dict->entries){
+                emit_expr(key.get(), fn_id);
+                emit_expr(value.get(), fn_id);
+            }
+            emit(fn_id, Instruction{Op::BuildDict, dict->entries.size()});
+            break;
         }
         case ExprKind::Set: {
             const auto* set = static_cast<const SetExpr*>(expr);
