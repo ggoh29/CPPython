@@ -48,6 +48,7 @@ private:
         }
         DictEntry* new_entries = static_cast<DictEntry*>(std::malloc(new_entries_cap * sizeof(DictEntry)));
         if (new_entries == nullptr) {
+            std::free(indices_);
             throw std::bad_alloc();
         }
         if (table_cap_ > 0){

@@ -48,6 +48,9 @@ Value builtin_set(const std::vector<Value>& args) {
     if (args.size() == 0){
         return Value::from_obj(new SetObject());
     } else {
+        if (!args[0].is_obj()){
+            throw std::runtime_error("Trying to create set of a non object.");
+        }
         Object* o = static_cast<Object*>(args[0].as_obj());
         IterObject* iter = o->make_iter();
         Value v;
