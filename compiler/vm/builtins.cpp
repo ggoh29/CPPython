@@ -42,12 +42,21 @@ Value builtin_len(const std::vector<Value>& args) {
 }
 
 Value builtin_set(const std::vector<Value>& args) {
-    // TODO:
-    // - 0 args: return Value::from_obj(new SetObject())
-    // - 1 arg:  iterate over args[0] (via make_iter() / next()) and add each item to a new SetObject
-    // - otherwise: throw TypeError
-    (void)args;
-    throw std::runtime_error("TODO: builtin set()");
+    if (args.size() > 1){
+        throw std::runtime_error("set function must be called with 0 or 1 argument");
+    }
+    if (args.size() == 0){
+        return Value::from_obj(new SetObject());
+    } else {
+        Object* o = static_cast<Object*>(args[0].as_obj());
+        IterObject* iter = o->make_iter();
+        Value v;
+        SetObject* set = new SetObject();
+        while (iter->next(v)){
+            set->add(v);
+        }
+        return Value::from_obj(set);
+    }
 }
 
 } // namespace

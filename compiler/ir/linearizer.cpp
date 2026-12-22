@@ -184,7 +184,16 @@ void Linearizer::emit_stmt(const Stmt* stmt, std::size_t fn_id) {
             throw std::runtime_error("TODO: StmtKind::Raise");
         }
         case StmtKind::Del: {
-            throw std::runtime_error("TODO: StmtKind::Del");
+            const auto* del = static_cast<const DelStmt*>(stmt);
+            if (del->target->kind == ExprKind::Subscript) {
+                const auto* sub = static_cast<const SubscriptExpr*>(del->target.get());
+                emit_expr(sub->object.get(), fn_id);
+                emit_expr(sub->index.get(), fn_id);
+                emit(fn_id, Instruction{Op::DeleteSubscript});
+            } else {
+                throw std::runtime_error("TODO: non-subscript target in DelStmt");
+            }
+            break;
         }
         case StmtKind::Assert: {
             const auto* ast = static_cast<const AssertStmt*>(stmt);
@@ -414,6 +423,7 @@ void Linearizer::emit_expr(const Expr* expr, std::size_t fn_id) {
             const auto* set = static_cast<const SetExpr*>(expr);
             emit_expr_list(set->elements, fn_id);
             emit(fn_id, Instruction{Op::BuildSet, set->elements.size()});
+            break;
         }
     }
 }

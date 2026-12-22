@@ -237,21 +237,21 @@ namespace cppython {
             }
             const Instruction& instruction = lf.code[last_frame.ip++];
 
-            std::cout << op_name(instruction.op) << " " << lf.name << " " << last_frame.fn_id << " " <<  last_frame.ip << std::endl;
+            // std::cout << op_name(instruction.op) << " " << lf.name << " " << last_frame.fn_id << " " <<  last_frame.ip << std::endl;
             
-            std::cout << "stack = [";
-            for (auto& v : value_stack_){
-                print_value(v); 
-                std::cout << ",";
-            };
-            std::cout << "]" << std::endl;
-            std::cout << "env_vars = {";
-            for (const auto& [name, val] : cur_env->vars) {
-                std::cout << name << ": "; 
-                print_value(val); 
-                std::cout << ",";
-            }
-            std::cout << "}\n" << std::endl;
+            // std::cout << "stack = [";
+            // for (auto& v : value_stack_){
+            //     print_value(v); 
+            //     std::cout << ",";
+            // };
+            // std::cout << "]" << std::endl;
+            // std::cout << "env_vars = {";
+            // for (const auto& [name, val] : cur_env->vars) {
+            //     std::cout << name << ": "; 
+            //     print_value(val); 
+            //     std::cout << ",";
+            // }
+            // std::cout << "}\n" << std::endl;
 
             switch (instruction.op) {
                 case Op::PushInt: {
@@ -406,9 +406,15 @@ namespace cppython {
                 }
                 case Op::CompareIn:
                 case Op::CompareNotIn: {
-                    // TODO: pop rhs (container) and lhs (item), call rhs.as_obj()->contains(lhs),
-                    // push bool (negated for CompareNotIn).
-                    throw std::runtime_error("TODO: Op::CompareIn / Op::CompareNotIn");
+                    Value rhs = value_stack_.back();
+                    value_stack_.pop_back();
+                    Value lhs = value_stack_.back();
+                    value_stack_.pop_back();
+                    bool eq = rhs.as_obj()->contains(lhs);
+                    value_stack_.push_back(Value::from_bool(
+                        instruction.op == Op::CompareIn ? eq : !eq
+                    ));
+                    break;
                 }
                 case Op::Jump: {
                     const std::size_t index = std::get<std::size_t>(instruction.operand);
@@ -520,7 +526,7 @@ namespace cppython {
                     std::size_t start_idx = value_stack_.size() - (arg_size * 2);
                     DictObject* dict = new DictObject(arg_size);
                     
-                    for (std::size_t i = start_idx; i < value_stack_.size(); ++i) {
+                    for (std::size_t i = start_idx; i < value_stack_.size(); i += 2) {
                         dict->set_item(std::move(value_stack_[i]), std::move(value_stack_[i+1]));
                     }
                     
@@ -571,8 +577,15 @@ namespace cppython {
 
                 }
                 case Op::DeleteSubscript: {
-                    // TODO: pop key, pop obj, check is_obj(), call o->del_item(key).
-                    throw std::runtime_error("TODO: Op::DeleteSubscript");
+                    Value key = std::move(value_stack_.back());
+                    value_stack_.pop_back();
+                    Value obj = std::move(value_stack_.back());
+                    value_stack_.pop_back();
+                    if (obj.is_obj()){
+                        Object *o = obj.as_obj();
+                        o->del_item(key);
+                    }
+                    break;
                 }
                 case Op::LoadAttr: {
                     if (!value_stack_.back().is_obj()){

@@ -38,9 +38,12 @@ private:
     void rehash(std::size_t min_cap) {
         std::size_t new_table_cap = (min_cap < 8) ? 8 : std::bit_ceil(min_cap);
         std::size_t new_entries_cap = (new_table_cap * 2) / 3;
-        std::int32_t indices[new_table_cap];
+        std::int32_t* indices = static_cast<std::int32_t*>(std::malloc(new_table_cap * sizeof(std::int32_t)));
+        if (indices == nullptr) {
+            throw std::bad_alloc();
+        }
         std::int32_t new_table_cap_32 = static_cast<std::int32_t>(new_table_cap);
-        for (std::int32_t i; i < new_table_cap_32; i++){
+        for (std::int32_t i = 0; i < new_table_cap_32; i++){
             indices[i] = -1;
         }
         DictEntry* new_entries = static_cast<DictEntry*>(std::malloc(new_entries_cap * sizeof(DictEntry)));
@@ -48,17 +51,19 @@ private:
             throw std::bad_alloc();
         }
         if (table_cap_ > 0){
-            std::int32_t table_cap_32 = static_cast<std::int32_t>(table_cap_);
-            for (std::int32_t i = 0; i < table_cap_32; i++ ){
+            std::int32_t new_n = 0;
+            std::int32_t n_entries_32 = static_cast<std::int32_t>(n_entries_);
+            for (std::int32_t i = 0; i < n_entries_32; i++ ){
                 if( !entries_[i].alive ){
                     continue;
                 }
                 std::size_t idx = entries_[i].hash & (new_table_cap - 1);
-                while (indices_[idx] == -1) {
+                while (indices[idx] != kEmpty) {
                     idx = (idx + 1) & (new_table_cap - 1);
                 }
-                indices_[idx] = i;
-                new_entries[i] = entries_[i];
+                indices[idx] = new_n;
+                new_entries[new_n] = entries_[i];
+                ++new_n;
             }
         }
         std::free(indices_);
@@ -119,7 +124,7 @@ public:
             else if (indices_[idx] == kDummy){}
             else {
                 if ((entries_[indices_[idx]].hash == hash) && (values_equal(entries_[indices_[idx]].key, key))){
-                    return entries_[indices_[idx]].key;
+                    return entries_[indices_[idx]].value;
                 }
             }
             idx = (idx + 1) & mask;
@@ -140,16 +145,17 @@ public:
                 indices_[idx] = static_cast<std::int32_t>(n_entries_);
                 entries_[n_entries_] = DictEntry{hash, key, val, true};
                 size_++;
-                n_entries_ += (tombstone_hash < table_cap_) ? 0 : 1;
+                n_entries_ ++;
                 break;
             }
             else if (indices_[idx] == kDummy){
-                if (tombstone_hash < table_cap_){
+                if (tombstone_hash ==table_cap_){
                     tombstone_hash = idx;
                 }
             }
             else {
                 if ((entries_[indices_[idx]].hash == hash) && (values_equal(entries_[indices_[idx]].key, key))){
+                    entries_[indices_[idx]].value = val;
                     return;
                 }
             }
@@ -182,8 +188,8 @@ public:
     }
 
     bool contains(const Value& key) const override {
-                if(table_cap_ == 0){
-            throw std::runtime_error("KeyError! dict does not contain key");
+        if(table_cap_ == 0){
+            return false;
         }
         std::size_t hash = hash_value(key);
         std::size_t mask = table_cap_ - 1;

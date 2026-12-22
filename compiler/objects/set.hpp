@@ -13,7 +13,6 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
-#include <iostream>
 
 namespace cppython {
 
@@ -49,7 +48,7 @@ private:
             new_entries[i].state = SetSlotState::Empty;
         }
         for (std::size_t i = 0; i < capacity_; ++i){
-            if (new_entries[i].state == SetSlotState::Occupied){
+            if (entries_[i].state == SetSlotState::Occupied){
                 std::size_t idx = entries_[i].hash & (new_cap - 1);
                 while (new_entries[idx].state == SetSlotState::Occupied) {
                     idx = (idx + 1) & (new_cap - 1);
@@ -88,10 +87,10 @@ public:
     }
 
     void add(const Value& key) {
+        std::size_t hash = hash_value(key);
         if((capacity_ == 0) || (((filled_ + 1) * 3) > (capacity_ * 2))){
             rehash(size_ * 2);
         }
-        std::size_t hash = hash_value(key);
         std::size_t mask = capacity_ - 1;
         std::size_t idx = hash & mask;
         std::size_t tombstone_hash = capacity_;
@@ -107,7 +106,7 @@ public:
                     return;
                 }
                 case SetSlotState::Tombstone: {
-                    if (tombstone_hash < capacity_){
+                    if (tombstone_hash == capacity_){
                         tombstone_hash = idx;
                     }
                     break;
