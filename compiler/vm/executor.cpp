@@ -409,7 +409,7 @@ namespace cppython {
                     Value rhs = value_stack_.back();
                     value_stack_.pop_back();
                     if (!rhs.is_obj()){
-                        throw std::runtime_error("Trying to check membership of a non object.")
+                        throw std::runtime_error("Trying to check membership of a non object.");
                     }
                     Value lhs = value_stack_.back();
                     value_stack_.pop_back();
