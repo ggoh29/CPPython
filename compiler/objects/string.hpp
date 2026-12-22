@@ -45,14 +45,17 @@ public:
     StringObject() : Object(ObjectType::String) {}
 
     StringObject(const char* bytes, std::size_t count) : Object(ObjectType::String) {
-        // TODO:
-        // 1. If count == 0, return early (data_ stays nullptr, size_ stays 0).
-        // 2. Allocate count + 1 bytes with std::malloc (+1 for trailing '\0').
-        //    If nullptr, throw std::bad_alloc().
-        // 3. Assign data_ = static_cast<char*>(raw), std::memcpy(data_, bytes, count),
-        //    set data_[count] = '\0', and set size_ = count.
-        (void)bytes;
-        (void)count;
+        if (count == 0) {
+            return;
+        }
+        char* raw = static_cast<char*>(std::malloc((count + 1) * sizeof(char)));
+        if (raw == nullptr){
+            throw std::bad_alloc();
+        }
+        data_ = raw;
+        std::memcpy(data_, bytes, count * sizeof(char));
+        data_[count] = '\0';
+        size_ = count;
     }
 
     explicit StringObject(std::string_view sv) : StringObject(sv.data(), sv.size()) {}
@@ -72,7 +75,7 @@ public:
         return data_ ? std::string_view(data_, size_) : std::string_view{};
     }
 
-    std::uint64_t hash() const {
+    std::uint64_t hash() const override {
         if (!has_hash_) {
             hash_ = fasthash64(data_, size_);
             has_hash_ = true;
@@ -81,15 +84,22 @@ public:
     }
 
     StringObject* concat(const StringObject* other) const {
-        // TODO:
-        // 1. std::size_t total = size_ + other->size_; if total == 0, return new StringObject().
-        // 2. Allocate total + 1 bytes with std::malloc; if nullptr, throw std::bad_alloc().
-        // 3. If size_ > 0, std::memcpy(buf, data_, size_).
-        //    If other->size_ > 0, std::memcpy(buf + size_, other->data_, other->size_).
-        //    Set buf[total] = '\0'.
-        // 4. Return new StringObject(TakeOwnership{}, buf, total).
-        (void)other;
-        throw std::runtime_error("TODO: StringObject::concat");
+        std::size_t total = size_ + other->size_;
+        if (total == 0){
+            return new StringObject();
+        }
+        char* raw = static_cast<char*>(std::malloc((total + 1) * sizeof(char)));
+        if (raw == nullptr){
+            throw std::bad_alloc();
+        }
+        if (size_ > 0){
+            std::memcpy(raw, data_, size_ * sizeof(char));
+        }
+        if (other->size_ > 0){
+            std::memcpy(raw + (size_), other->data_, (other->size_) * sizeof(char));
+        }
+        raw[total] = '\0';
+        return new StringObject(TakeOwnership{}, raw, total);
     }
 
     // --- Object overrides ---
@@ -103,22 +113,27 @@ public:
     }
 
     Value get_item(const Value& key) override {
-        // TODO:
-        // 1. Check key.is_int() (throw TypeError otherwise).
-        // 2. Normalize index with normalize_index(key.as_int()).
-        // 3. Return Value::from_obj(new StringObject(data_ + idx, 1)).
-        (void)key;
-        throw std::runtime_error("TODO: StringObject::get_item");
+        if (!key.is_int()) {
+            throw std::runtime_error("TypeError: string indices must be integers");
+        }
+        return Value::from_obj(new StringObject(data_ + normalize_index(key.as_int()), 1));
     }
 
     bool equals(const Object* other) const override {
-        // TODO:
-        // 1. If other == nullptr || other->type != ObjectType::String, return false.
-        // 2. Cast to const StringObject* rhs; if size_ != rhs->size_, return false.
-        // 3. (Optional fast path) If has_hash_ && rhs->has_hash_ && hash_ != rhs->hash_, return false.
-        // 4. Return size_ == 0 || std::memcmp(data_, rhs->data_, size_) == 0.
-        (void)other;
-        throw std::runtime_error("TODO: StringObject::equals");
+        if (this == other) {
+            return true;
+        }
+        if (other == nullptr || other->type != ObjectType::String) {
+            return false;
+        }
+        const auto* rhs = static_cast<const StringObject*>(other);
+        if (size_ != rhs->size_) {
+            return false;
+        }
+        if (has_hash_ && rhs->has_hash_ && hash_ != rhs->hash_) {
+            return false;
+        }
+        return size_ == 0 || std::memcmp(data_, rhs->data_, size_) == 0;
     }
 
     IterObject* make_iter() override;

@@ -13,6 +13,7 @@
 #include "../objects/list.hpp"
 #include "../objects/tuple.hpp"
 #include "../objects/string.hpp"
+#include "../objects/set.hpp"
 
 namespace cppython {
 
@@ -163,6 +164,29 @@ namespace cppython {
             }
             return float_op(op, to_float(lhs), to_float(rhs));
         }
+        if (op == Op::BinaryAdd && lhs.is_obj() && rhs.is_obj() &&
+            lhs.as_obj() != nullptr && rhs.as_obj() != nullptr &&
+            lhs.as_obj()->type == rhs.as_obj()->type) {
+            switch (lhs.as_obj()->type) {
+                case ObjectType::String: {
+                    const auto* a = static_cast<const StringObject*>(lhs.as_obj());
+                    const auto* b = static_cast<const StringObject*>(rhs.as_obj());
+                    return Value::from_obj(a->concat(b));
+                }
+                case ObjectType::List: {
+                    const auto* a = static_cast<const ListObject*>(lhs.as_obj());
+                    const auto* b = static_cast<const ListObject*>(rhs.as_obj());
+                    return Value::from_obj(a->concat(b));
+                }
+                case ObjectType::Tuple: {
+                    const auto* a = static_cast<const TupleObject*>(lhs.as_obj());
+                    const auto* b = static_cast<const TupleObject*>(rhs.as_obj());
+                    return Value::from_obj(a->concat(b));
+                }
+                default:
+                    break;
+            }
+        }
         throw std::runtime_error(
             "TypeError: unsupported operand types for " + std::string(op_name(op))
         );
@@ -188,7 +212,7 @@ namespace cppython {
             case ValueTag::Bool:  return v.as_bool();
             case ValueTag::Int:   return v.as_int() != 0;
             case ValueTag::Float: return v.as_float() != 0.0;
-            case ValueTag::Obj:   return v.as_obj() != nullptr; // later: delegate to virtual Object::is_truthy()
+            case ValueTag::Obj:   return v.as_obj()->is_truthy(); // later: delegate to virtual Object::is_truthy()
         }
         return false;
     }
@@ -245,10 +269,9 @@ namespace cppython {
                     break;
                 }
                 case Op::PushString: {
-                    // TODO:
-                    // 1. Extract const auto& s = std::get<std::string>(instruction.operand).
-                    // 2. Push Value::from_obj(new StringObject(s)) onto value_stack_.
-                    throw std::runtime_error("TODO: Op::PushString");
+                    std::string string_value = std::get<std::string>(instruction.operand);
+                    value_stack_.push_back(Value::from_obj(new StringObject(string_value)));
+                    break;
                 }
                 case Op::PushNone: {
                     value_stack_.push_back(Value::none());
@@ -380,6 +403,12 @@ namespace cppython {
                     ));
                     break;
                 }
+                case Op::CompareIn:
+                case Op::CompareNotIn: {
+                    // TODO: pop rhs (container) and lhs (item), call rhs.as_obj()->contains(lhs),
+                    // push bool (negated for CompareNotIn).
+                    throw std::runtime_error("TODO: Op::CompareIn / Op::CompareNotIn");
+                }
                 case Op::Jump: {
                     const std::size_t index = std::get<std::size_t>(instruction.operand);
                     last_frame.ip = index;
@@ -469,6 +498,19 @@ namespace cppython {
                     TupleObject* tple = new TupleObject(value_stack_.data() + start_idx, arg_size);
                     value_stack_.resize(start_idx);
                     value_stack_.push_back(Value::from_obj(tple));
+                    break;
+                }
+                case Op::BuildSet: {
+                    std::size_t arg_size = std::get<std::size_t>(instruction.operand);
+                    std::size_t start_idx = value_stack_.size() - arg_size;
+                    SetObject* set = new SetObject(arg_size);
+                    
+                    for (std::size_t i = start_idx; i < value_stack_.size(); ++i) {
+                        set->add(std::move(value_stack_[i]));
+                    }
+                    
+                    value_stack_.resize(start_idx);
+                    value_stack_.push_back(Value::from_obj(set));
                     break;
                 }
                 case Op::UnpackSequence: {

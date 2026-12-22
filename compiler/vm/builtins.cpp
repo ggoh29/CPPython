@@ -2,6 +2,7 @@
 
 #include "objects/builtins.hpp"
 #include "objects/range.hpp"
+#include "objects/set.hpp"
 
 #include <cstdint>
 #include <stdexcept>
@@ -40,12 +41,22 @@ Value builtin_len(const std::vector<Value>& args) {
     return v;
 }
 
+Value builtin_set(const std::vector<Value>& args) {
+    // TODO:
+    // - 0 args: return Value::from_obj(new SetObject())
+    // - 1 arg:  iterate over args[0] (via make_iter() / next()) and add each item to a new SetObject
+    // - otherwise: throw TypeError
+    (void)args;
+    throw std::runtime_error("TODO: builtin set()");
+}
+
 } // namespace
 
 void register_builtins(Env* env) {
     env->vars["range"] = Value::from_obj(new BuiltinObject("range", builtin_range));
     env->vars["len"] = Value::from_obj(new BuiltinObject("len", builtin_len));
-    // Future builtins: len, print, sorted, ...
+    env->vars["set"] = Value::from_obj(new BuiltinObject("set", builtin_set));
+    // Future builtins: print, sorted, ...
 }
 
 } // namespace cppython

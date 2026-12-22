@@ -1,7 +1,10 @@
 #pragma once
 
+#include "hash.hpp"
 #include "value.hpp"
 
+#include <bit>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <stdexcept>
@@ -35,6 +38,8 @@ class Object {
         virtual std::size_t len() const { throw std::runtime_error("TypeError: object has no len()"); }
         virtual bool equals(const Object* other) const { return this == other; }
         virtual bool is_truthy() const { return true; }
+        virtual std::uint64_t hash() const { throw std::runtime_error("TypeError: unhashable type"); }
+        virtual bool contains(const Value&) const { throw std::runtime_error("TypeError: argument is not iterable"); }
 };
 
 inline bool values_equal(const Value& lhs, const Value& rhs) {
@@ -67,6 +72,34 @@ inline bool values_equal(const Value& lhs, const Value& rhs) {
         return lhs.as_obj()->equals(rhs.as_obj());
     }
     return false;
+}
+
+inline std::uint64_t hash_value(const Value& v) {
+    switch (v.tag) {
+        case ValueTag::None:
+            return splitmix64(0x9e3779b97f4a7c15ULL);
+        case ValueTag::Bool:
+            return splitmix64(v.as_bool() ? 1ULL : 0ULL);
+        case ValueTag::Int:
+            return splitmix64(static_cast<std::uint64_t>(v.as_int()));
+        case ValueTag::Float: {
+            double d = v.as_float();
+            if (d == 0.0) {
+                d = 0.0; // normalize -0.0 -> +0.0
+            }
+            if (std::isfinite(d) && std::trunc(d) == d &&
+                d >= -9223372036854775808.0 && d < 9223372036854775808.0) {
+                return splitmix64(static_cast<std::uint64_t>(static_cast<std::int64_t>(d)));
+            }
+            return splitmix64(std::bit_cast<std::uint64_t>(d));
+        }
+        case ValueTag::Obj:
+            if (v.as_obj() == nullptr) {
+                throw std::runtime_error("TypeError: unhashable type");
+            }
+            return v.as_obj()->hash();
+    }
+    throw std::runtime_error("TypeError: unhashable type");
 }
 
 } // namespace cppython

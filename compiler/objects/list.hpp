@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <new>
 #include <stdexcept>
 #include <string>
@@ -82,6 +83,19 @@ public:
 
     std::size_t capacity() const {
         return capacity_;
+    }
+
+    ListObject* concat(const ListObject* other) const {
+        std::size_t total = size_ + other->size_;
+        auto* res = new ListObject(total);
+        if (size_ > 0) {
+            std::memcpy(res->data_, data_, size_ * sizeof(Value));
+        }
+        if (other->size_ > 0) {
+            std::memcpy(res->data_ + size_, other->data_, other->size_ * sizeof(Value));
+        }
+        res->size_ = total;
+        return res;
     }
 
     // --- Object overrides ---

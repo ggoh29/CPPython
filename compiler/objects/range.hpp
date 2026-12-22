@@ -1,4 +1,5 @@
 #pragma once
+#include "hash.hpp"
 #include "object.hpp"
 #include "value.hpp"
 #include "iterobject.hpp"
@@ -46,6 +47,9 @@ class RangeObject : public Object {
                 }
             };
         IterObject* make_iter() override {return new RangeIter(this->start, this->stop, this->step);};
+        std::uint64_t hash() const override {
+            return splitmix64(static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(this)));
+        }
 };
 
 }

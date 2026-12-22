@@ -48,6 +48,8 @@ enum class Op {
     CompareGe,
     CompareIs,
     CompareIsNot,
+    CompareIn,
+    CompareNotIn,
 
     // Control flow & checks
     Jump,
@@ -61,6 +63,7 @@ enum class Op {
     // Containers & attributes
     BuildList,
     BuildTuple,
+    BuildSet,
     UnpackSequence,
     LoadSubscript,
     StoreSubscript,
@@ -124,6 +127,8 @@ inline std::string_view op_name(Op op) {
         case Op::CompareGe:         return "CompareGe";
         case Op::CompareIs:         return "CompareIs";
         case Op::CompareIsNot:      return "CompareIsNot";
+        case Op::CompareIn:         return "CompareIn";
+        case Op::CompareNotIn:      return "CompareNotIn";
         case Op::Jump:              return "Jump";
         case Op::JumpIfFalse:       return "JumpIfFalse";
         case Op::JumpIfTrueOrPop:   return "JumpIfTrueOrPop";
@@ -132,6 +137,7 @@ inline std::string_view op_name(Op op) {
         case Op::ForIter:           return "ForIter";
         case Op::BuildList:         return "BuildList";
         case Op::BuildTuple:        return "BuildTuple";
+        case Op::BuildSet:          return "BuildSet";
         case Op::UnpackSequence:    return "UnpackSequence";
         case Op::LoadSubscript:     return "LoadSubscript";
         case Op::StoreSubscript:    return "StoreSubscript";

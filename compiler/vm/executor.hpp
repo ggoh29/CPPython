@@ -15,8 +15,6 @@ namespace cppython {
     };  
 
     class Executor {
-            std::unordered_map<std::string, Object*> symbol_table_;
-            std::unordered_map<std::string, std::vector<Object>*> function_table_;
         public:
             Executor() = default;
             void execute(const LinearProgram& program);

@@ -24,6 +24,8 @@ Op binary_token_to_op(TokenKind op) {
         case TokenKind::GreaterEqual: return Op::CompareGe;
         case TokenKind::KwIs:         return Op::CompareIs;
         case TokenKind::IsNot:        return Op::CompareIsNot;
+        case TokenKind::KwIn:         return Op::CompareIn;
+        case TokenKind::NotIn:        return Op::CompareNotIn;
         default:
             throw std::runtime_error(
                 "Unsupported binary operator: " + std::string(token_kind_name(op))
@@ -252,11 +254,7 @@ void Linearizer::emit_stmt(const Stmt* stmt, std::size_t fn_id) {
             std::size_t loop_start = program_.functions[fn_id].code.size();
             std::size_t loop_exit = emit(fn_id, Instruction{Op::ForIter, 0});
 
-            if (fs->target->kind != ExprKind::Name) {
-                throw std::runtime_error("TODO: non-name target in ForStmt");
-            }
-            const auto* target = static_cast<const NameExpr*>(fs->target.get());
-            emit(fn_id, Instruction{Op::StoreVar, target->name});
+            emit_store_target(fs->target.get(), fn_id); 
 
             push_context(fn_id);
             emit_stmt_list(fs->body, fn_id);
@@ -327,7 +325,9 @@ void Linearizer::emit_expr(const Expr* expr, std::size_t fn_id) {
             break;
         }
         case ExprKind::StringLiteral: {
-            throw std::runtime_error("TODO: ExprKind::StringLiteral");
+            const auto* str = static_cast<const StringLiteral*>(expr);
+            emit(fn_id, Instruction{Op::PushString, str->value});
+            break;
         }
         case ExprKind::BoolLiteral: {
             const auto* b = static_cast<const BoolLiteral*>(expr);
@@ -405,7 +405,9 @@ void Linearizer::emit_expr(const Expr* expr, std::size_t fn_id) {
             throw std::runtime_error("TODO: ExprKind::Dict");
         }
         case ExprKind::Set: {
-            throw std::runtime_error("TODO: ExprKind::Set");
+            const auto* set = static_cast<const SetExpr*>(expr);
+            emit_expr_list(set->elements, fn_id);
+            emit(fn_id, Instruction{Op::BuildSet, set->elements.size()});
         }
     }
 }
