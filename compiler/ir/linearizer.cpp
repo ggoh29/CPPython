@@ -16,6 +16,11 @@ Op binary_token_to_op(TokenKind op) {
         case TokenKind::DoubleSlash:  return Op::BinaryFloorDiv;
         case TokenKind::Percent:      return Op::BinaryMod;
         case TokenKind::DoubleStar:   return Op::BinaryPow;
+        case TokenKind::Amp:          return Op::BinaryBitAnd;
+        case TokenKind::Pipe:         return Op::BinaryBitOr;
+        case TokenKind::Caret:        return Op::BinaryBitXor;
+        case TokenKind::LeftShift:    return Op::BinaryLShift;
+        case TokenKind::RightShift:   return Op::BinaryRShift;
         case TokenKind::EqualEqual:   return Op::CompareEq;
         case TokenKind::BangEqual:    return Op::CompareNe;
         case TokenKind::Less:         return Op::CompareLt;

@@ -3,8 +3,10 @@
 #include "objects/builtins.hpp"
 #include "objects/range.hpp"
 #include "objects/set.hpp"
+#include "objects/string.hpp"
 
 #include <cstdint>
+#include <iostream>
 #include <stdexcept>
 #include <vector>
 
@@ -62,13 +64,40 @@ Value builtin_set(const std::vector<Value>& args) {
     }
 }
 
+Value builtin_print(const std::vector<Value>& args) {
+    for (std::size_t i = 0; i < args.size(); ++i) {
+        if (i > 0) {
+            std::cout << ' ';
+        }
+        const Value& v = args[i];
+        switch (v.tag) {
+            case ValueTag::None:  std::cout << "None"; break;
+            case ValueTag::Bool:  std::cout << (v.as_bool() ? "True" : "False"); break;
+            case ValueTag::Int:   std::cout << v.as_int(); break;
+            case ValueTag::Float: std::cout << v.as_float(); break;
+            case ValueTag::Obj: {
+                Object* o = v.as_obj();
+                if (o != nullptr && o->type == ObjectType::String) {
+                    std::cout << static_cast<const StringObject*>(o)->view();
+                } else {
+                    std::cout << "<object " << o << ">";
+                }
+                break;
+            }
+        }
+    }
+    std::cout << '\n';
+    return Value::none();
+}
+
 } // namespace
 
 void register_builtins(Env* env) {
     env->vars["range"] = Value::from_obj(new BuiltinObject("range", builtin_range));
     env->vars["len"] = Value::from_obj(new BuiltinObject("len", builtin_len));
     env->vars["set"] = Value::from_obj(new BuiltinObject("set", builtin_set));
-    // Future builtins: print, sorted, ...
+    env->vars["print"] = Value::from_obj(new BuiltinObject("print", builtin_print));
+    // Future builtins: sorted, ...
 }
 
 } // namespace cppython

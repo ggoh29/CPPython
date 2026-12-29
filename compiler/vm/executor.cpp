@@ -106,6 +106,29 @@ namespace cppython {
                 }
                 return Value::from_int(res);
             }
+            case Op::BinaryBitAnd: return Value::from_int(a & b);
+            case Op::BinaryBitOr:  return Value::from_int(a | b);
+            case Op::BinaryBitXor: return Value::from_int(a ^ b);
+            case Op::BinaryLShift: {
+                if (b < 0) {
+                    throw std::runtime_error("ValueError: negative shift count");
+                }
+                if (b >= 64) {
+                    return Value::from_int(0);
+                }
+                return Value::from_int(static_cast<std::int64_t>(
+                    static_cast<std::uint64_t>(a) << static_cast<unsigned>(b)
+                ));
+            }
+            case Op::BinaryRShift: {
+                if (b < 0) {
+                    throw std::runtime_error("ValueError: negative shift count");
+                }
+                if (b >= 64) {
+                    return Value::from_int(a < 0 ? -1 : 0);
+                }
+                return Value::from_int(a >> static_cast<unsigned>(b));
+            }
             case Op::CompareEq: return Value::from_bool(a == b);
             case Op::CompareNe: return Value::from_bool(a != b);
             case Op::CompareLt: return Value::from_bool(a < b);
@@ -410,6 +433,11 @@ namespace cppython {
                 case Op::BinaryFloorDiv:
                 case Op::BinaryMod:
                 case Op::BinaryPow:
+                case Op::BinaryBitAnd:
+                case Op::BinaryBitOr:
+                case Op::BinaryBitXor:
+                case Op::BinaryLShift:
+                case Op::BinaryRShift:
                 case Op::CompareLt:
                 case Op::CompareLe:
                 case Op::CompareGt:

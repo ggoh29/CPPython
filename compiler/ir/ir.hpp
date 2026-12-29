@@ -38,6 +38,11 @@ enum class Op {
     BinaryFloorDiv,
     BinaryMod,
     BinaryPow,
+    BinaryBitAnd,
+    BinaryBitOr,
+    BinaryBitXor,
+    BinaryLShift,
+    BinaryRShift,
 
     // Comparisons
     CompareEq,
@@ -123,6 +128,11 @@ inline std::string_view op_name(Op op) {
         case Op::BinaryFloorDiv:    return "BinaryFloorDiv";
         case Op::BinaryMod:         return "BinaryMod";
         case Op::BinaryPow:         return "BinaryPow";
+        case Op::BinaryBitAnd:      return "BinaryBitAnd";
+        case Op::BinaryBitOr:       return "BinaryBitOr";
+        case Op::BinaryBitXor:      return "BinaryBitXor";
+        case Op::BinaryLShift:      return "BinaryLShift";
+        case Op::BinaryRShift:      return "BinaryRShift";
         case Op::CompareEq:         return "CompareEq";
         case Op::CompareNe:         return "CompareNe";
         case Op::CompareLt:         return "CompareLt";
