@@ -78,6 +78,9 @@ enum class Op {
     LoadAttr,
     StoreAttr,
 
+    // Exceptions & checks
+    Raise,
+    MatchException,
     Assert,
 };
 
@@ -95,10 +98,17 @@ struct Instruction {
     Operand operand = std::monostate{};
 };
 
+struct ExceptionEntry {
+    std::size_t start_ip = 0;   // inclusive start of try body
+    std::size_t end_ip = 0;     // exclusive end of try body
+    std::size_t handler_ip = 0; // first instruction of except handler chain
+};
+
 struct LinearFunction {
     std::string name;
     std::vector<std::string> params;
     std::vector<Instruction> code;
+    std::vector<ExceptionEntry> exception_table;
 };
 
 struct LinearProgram {
@@ -160,6 +170,8 @@ inline std::string_view op_name(Op op) {
         case Op::DeleteSubscript:   return "DeleteSubscript";
         case Op::LoadAttr:          return "LoadAttr";
         case Op::StoreAttr:         return "StoreAttr";
+        case Op::Raise:             return "Raise";
+        case Op::MatchException:    return "MatchException";
         case Op::Assert:            return "Assert";
     }
     return "UnknownOp";

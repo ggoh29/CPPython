@@ -1,6 +1,7 @@
 #include "vm/builtins.hpp"
 
 #include "objects/builtins.hpp"
+#include "objects/class.hpp"
 #include "objects/range.hpp"
 #include "objects/set.hpp"
 #include "objects/string.hpp"
@@ -90,6 +91,31 @@ Value builtin_print(const std::vector<Value>& args) {
     return Value::none();
 }
 
+Value builtin_exception_init(const std::vector<Value>& args) {
+    if (args.empty() || !args[0].is_obj() || args[0].as_obj()->type != ObjectType::Instance) {
+        throw PyRaise("TypeError", "Exception.__init__ requires an instance");
+    }
+    auto* self = static_cast<InstanceObject*>(args[0].as_obj());
+    if (args.size() >= 2) {
+        self->attrs["msg"] = args[1];
+    } else {
+        self->attrs["msg"] = Value::from_obj(new StringObject());
+    }
+    return Value::none();
+}
+
+ClassObject* register_exception_class(const std::string& name, ClassObject* base, Env* env) {
+    Env* cls_env = new Env();
+    cls_env->parent = env;
+    std::vector<ClassObject*> bases;
+    if (base != nullptr) {
+        bases.push_back(base);
+    }
+    auto* cls = new ClassObject(name, std::move(bases), cls_env);
+    env->vars[name] = Value::from_obj(cls);
+    return cls;
+}
+
 } // namespace
 
 void register_builtins(Env* env) {
@@ -97,6 +123,21 @@ void register_builtins(Env* env) {
     env->vars["len"] = Value::from_obj(new BuiltinObject("len", builtin_len));
     env->vars["set"] = Value::from_obj(new BuiltinObject("set", builtin_set));
     env->vars["print"] = Value::from_obj(new BuiltinObject("print", builtin_print));
+
+    // Built-in exception hierarchy
+    ClassObject* exc_base = register_exception_class("Exception", nullptr, env);
+    exc_base->attrs->vars["__init__"] = Value::from_obj(
+        new BuiltinObject("Exception.__init__", builtin_exception_init)
+    );
+    register_exception_class("ZeroDivisionError", exc_base, env);
+    register_exception_class("KeyError", exc_base, env);
+    register_exception_class("IndexError", exc_base, env);
+    register_exception_class("ValueError", exc_base, env);
+    register_exception_class("RuntimeError", exc_base, env);
+    register_exception_class("TypeError", exc_base, env);
+    register_exception_class("AttributeError", exc_base, env);
+    register_exception_class("AssertionError", exc_base, env);
+    register_exception_class("NameError", exc_base, env);
     // Future builtins: sorted, ...
 }
 

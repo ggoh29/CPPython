@@ -113,14 +113,14 @@ public:
 
     Value get_item(const Value& key) override {
         if(table_cap_ == 0){
-            throw std::runtime_error("KeyError! dict does not contain key");
+            throw PyRaise("KeyError", "dict does not contain key");
         }
         std::size_t hash = hash_value(key);
         std::size_t mask = table_cap_ - 1;
         std::size_t idx = hash & mask;
         while( true ){
             if (indices_[idx] == kEmpty){
-                throw std::runtime_error("KeyError! dict does not contain key");
+                throw PyRaise("KeyError", "dict does not contain key");
             }
             else if (indices_[idx] == kDummy){}
             else {
@@ -166,14 +166,14 @@ public:
 
     void del_item(const Value& key) override {
         if(table_cap_ == 0){
-            throw std::runtime_error("KeyError! dict does not contain key");
+            throw PyRaise("KeyError", "dict does not contain key");
         }
         std::size_t hash = hash_value(key);
         std::size_t mask = table_cap_ - 1;
         std::size_t idx = hash & mask;
         while( true ){
             if (indices_[idx] == kEmpty){
-                throw std::runtime_error("KeyError! dict does not contain key");
+                throw PyRaise("KeyError", "dict does not contain key");
             }
             else if (indices_[idx] == kDummy){}
             else {

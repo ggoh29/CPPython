@@ -60,13 +60,13 @@ namespace cppython {
             case Op::BinaryMul: return Value::from_int(a * b);
             case Op::BinaryDiv: {
                 if (b == 0) {
-                    throw std::runtime_error("ZeroDivisionError: division by zero");
+                    throw PyRaise("ZeroDivisionError", "division by zero");
                 }
                 return Value::from_float(static_cast<double>(a) / static_cast<double>(b));
             }
             case Op::BinaryFloorDiv: {
                 if (b == 0) {
-                    throw std::runtime_error("ZeroDivisionError: integer division or modulo by zero");
+                    throw PyRaise("ZeroDivisionError", "integer division or modulo by zero");
                 }
                 std::int64_t q = a / b;
                 std::int64_t r = a % b;
@@ -77,7 +77,7 @@ namespace cppython {
             }
             case Op::BinaryMod: {
                 if (b == 0) {
-                    throw std::runtime_error("ZeroDivisionError: integer division or modulo by zero");
+                    throw PyRaise("ZeroDivisionError", "integer division or modulo by zero");
                 }
                 std::int64_t r = a % b;
                 if (r != 0 && ((r < 0) != (b < 0))) {
@@ -88,7 +88,7 @@ namespace cppython {
             case Op::BinaryPow: {
                 if (b < 0) {
                     if (a == 0) {
-                        throw std::runtime_error("ZeroDivisionError: 0.0 cannot be raised to a negative power");
+                        throw PyRaise("ZeroDivisionError", "0.0 cannot be raised to a negative power");
                     }
                     return Value::from_float(std::pow(static_cast<double>(a), static_cast<double>(b)));
                 }
@@ -368,20 +368,32 @@ namespace cppython {
                         Value init_val;
                         bool has_init = cls_obj->lookup_attr("__init__", init_val);
                         if (has_init && init_val.is_obj()){
-                            if (!init_val.is_obj() || init_val.as_obj()->type != ObjectType::Function){
+                            if (init_val.as_obj()->type == ObjectType::Builtin) {
+                                auto* init_builtin = static_cast<BuiltinObject*>(init_val.as_obj());
+                                std::vector<Value> init_args;
+                                init_args.reserve(arg_size + 1);
+                                init_args.push_back(Value::from_obj(inst));
+                                for (std::size_t i = 0; i < arg_size; ++i) {
+                                    init_args.push_back(value_stack_[callee_idx + 1 + i]);
+                                }
+                                init_builtin->fn(init_args);
+                                value_stack_.resize(callee_idx);
+                                value_stack_.push_back(Value::from_obj(inst));
+                            } else if (init_val.as_obj()->type == ObjectType::Function) {
+                                FunctionObject* init_fn = static_cast<FunctionObject*>(init_val.as_obj());
+                                const LinearFunction &next_fn = program.functions[init_fn->fn_id];
+                                Env* new_env = new Env();
+                                new_env->parent = init_fn->captured_env;
+                                new_env->vars[next_fn.params[0]] = Value::from_obj(inst);
+                                for (std::size_t i = 0; i < arg_size; ++i) {
+                                    new_env->vars[next_fn.params[i + 1]] = value_stack_[callee_idx + 1 + i];
+                                }
+                                value_stack_.resize(callee_idx);
+                                value_stack_.push_back(Value::from_obj(inst));
+                                call_stack_.push_back(CallFrame{init_fn->fn_id, 0, new_env, true});
+                            } else {
                                 throw std::runtime_error("TypeError: expected a function");
                             }
-                            FunctionObject* init_fn = static_cast<FunctionObject*>(init_val.as_obj());
-                            const LinearFunction &next_fn = program.functions[init_fn->fn_id];
-                            Env* new_env = new Env();
-                            new_env->parent = init_fn->captured_env;
-                            new_env->vars[next_fn.params[0]] = Value::from_obj(inst);
-                            for (std::size_t i = 0; i < arg_size; ++i) {
-                                new_env->vars[next_fn.params[i + 1]] = value_stack_[callee_idx + 1 + i];
-                            }
-                            value_stack_.resize(callee_idx);
-                            value_stack_.push_back(Value::from_obj(inst));
-                            call_stack_.push_back(CallFrame{init_fn->fn_id, 0, new_env, true});
                         } else {
                             value_stack_.resize(callee_idx);
                             value_stack_.push_back(Value::from_obj(inst));
@@ -704,6 +716,16 @@ namespace cppython {
                     std::string attr = std::get<std::string>(instruction.operand);
                     o.as_obj()->set_attr(attr, v);
                     break;
+                }
+                case Op::Raise: {
+                    // TODO: pop exc from value_stack_ and call unwind_exception(exc).
+                    throw std::runtime_error("TODO: Op::Raise");
+                }
+                case Op::MatchException: {
+                    // TODO: pop expected ClassObject*, peek exc underneath on value_stack_
+                    // (do NOT pop exc!), check if expected class is in exc->klass->mro,
+                    // push Value::from_bool(matched).
+                    throw std::runtime_error("TODO: Op::MatchException");
                 }
                 case Op::Assert: {
                     Value cond = value_stack_.back();

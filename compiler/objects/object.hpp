@@ -9,8 +9,22 @@
 #include <cstdint>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 namespace cppython {
+
+// C++ bridge exception thrown by VM ops and containers so Executor can catch it
+// and unwind Python try/except handlers. Inherits from std::runtime_error so
+// unhandled errors still print cleanly in main().
+struct PyRaise : std::runtime_error {
+    std::string exc_type;
+    std::string message;
+
+    PyRaise(std::string type, std::string msg)
+        : std::runtime_error(type + ": " + msg),
+          exc_type(std::move(type)),
+          message(std::move(msg)) {}
+};
 
 enum class ObjectType : std::uint8_t  {
     Env,

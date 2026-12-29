@@ -42,7 +42,7 @@ private:
             idx += static_cast<std::int64_t>(size_);
         }
         if (idx < 0 || idx >= static_cast<std::int64_t>(size_)) {
-            throw std::runtime_error("IndexError: list index out of range");
+            throw PyRaise("IndexError", "list index out of range");
         }
         return static_cast<std::size_t>(idx);
     }
