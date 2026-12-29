@@ -11,7 +11,8 @@ namespace cppython {
     struct CallFrame {                                                                                                                                                                                                                                     
         std::size_t fn_id = 0; // which function's instructions we're running                                                                                                                                                                              
         std::size_t ip = 0;    // current instruction index in that function                                                                                                                                                                               
-        Env* env = nullptr;    // THIS call's local scope                                                                                                                                                                                                  
+        Env* env = nullptr;    // THIS call's local scope
+        bool discard_return = false; // drop return value (e.g. __init__, class body)                                                                                                                                                                                                  
     };  
 
     class Executor {

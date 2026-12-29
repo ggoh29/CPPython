@@ -121,6 +121,11 @@ void Linearizer::emit_store_target(const Expr* target, std::size_t fn_id) {
             emit_store_target(element.get(), fn_id);
         }
     }
+    else if (target->kind == ExprKind::Attr) {
+        const auto* attr = static_cast<const AttrExpr*>(target);
+        emit_expr(attr->object.get(), fn_id);
+        emit(fn_id, Instruction{Op::StoreAttr, attr->attr});
+    }
     else {
         throw std::runtime_error("TODO: non-name target in AugAssignStmt");
     }
@@ -142,19 +147,10 @@ void Linearizer::emit_stmt(const Stmt* stmt, std::size_t fn_id) {
         }
         case StmtKind::AugAssign: {
             const auto* aug = static_cast<const AugAssignStmt*>(stmt);
-            if (aug->target->kind == ExprKind::Name) {
-                const auto* target = static_cast<const NameExpr*>(aug->target.get());
-                emit(fn_id, Instruction{Op::LoadVar, target->name});
-                emit_expr(aug->value.get(), fn_id);
-                emit(fn_id, Instruction{aug_assign_token_to_op(aug->op)});
-                emit(fn_id, Instruction{Op::StoreVar, target->name});
-            } 
-            // else if (aug->target->kind == ExprKind::List) {
-            //     const auto* lst = static_cast<const ListExpr*>(lst->target.get());
-            // } 
-            else {
-                throw std::runtime_error("TODO: non-name target in AugAssignStmt");
-            }
+            emit_expr(aug->target.get(), fn_id);
+            emit_expr(aug->value.get(), fn_id);
+            emit(fn_id, Instruction{aug_assign_token_to_op(aug->op)});
+            emit_store_target(aug->target.get(), fn_id);
             break;
         }
         case StmtKind::Return: {
@@ -307,7 +303,19 @@ void Linearizer::emit_stmt(const Stmt* stmt, std::size_t fn_id) {
             break;
         }
         case StmtKind::ClassDef: {
-            throw std::runtime_error("TODO: StmtKind::ClassDef");
+            const auto* cls = static_cast<const ClassDefStmt*>(stmt);
+            std::size_t id = create_function(cls->name, {});
+            emit_stmt_list(cls->body, id);
+            emit(id, Instruction{Op::PushNone});
+            emit(id, Instruction{Op::Return});
+
+            emit(fn_id, Instruction{Op::PushString, cls->name});
+            emit(fn_id, Instruction{Op::MakeFunc, id});
+            emit_expr_list(cls->bases, fn_id); 
+            emit(fn_id, Instruction{Op::BuildClass, cls->bases.size()});
+            emit(fn_id, Instruction{Op::StoreVar, cls->name});
+            
+            break;
         }
         case StmtKind::Try: {
             throw std::runtime_error("TODO: StmtKind::Try");

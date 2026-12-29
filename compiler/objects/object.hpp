@@ -23,6 +23,9 @@ enum class ObjectType : std::uint8_t  {
     String,
     Set,
     Dict,
+    Class,
+    Instance,
+    BoundMethod,
     Object,
 };
 class IterObject;
@@ -34,6 +37,7 @@ class Object {
         virtual ~Object() = default;
         virtual IterObject* make_iter() { throw std::runtime_error("TypeError: object is not iterable"); }
         virtual Value get_attr(const std::string& name) { throw std::runtime_error("AttributeError: object has no attribute '" + name + "'"); }
+        virtual void set_attr(const std::string& name, const Value&) { throw std::runtime_error("AttributeError: object has no attribute '" + name + "'"); }
         virtual Value get_item(const Value&) { throw std::runtime_error("TypeError: object is not subscriptable"); }
         virtual void set_item(const Value&, const Value&) { throw std::runtime_error("TypeError: object does not support item assignment"); }
         virtual void del_item(const Value&) { throw std::runtime_error("TypeError: object does not support item deletion"); }

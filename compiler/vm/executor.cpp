@@ -15,6 +15,7 @@
 #include "../objects/string.hpp"
 #include "../objects/set.hpp"
 #include "../objects/dict.hpp"
+#include "../objects/class.hpp"
 
 namespace cppython {
 
@@ -327,10 +328,50 @@ namespace cppython {
                         value_stack_.resize(callee_idx);
                         value_stack_.push_back(v);
                     }
+                    else if ( auto* bound_obj = dynamic_cast<BoundMethodObject*>(obj) ){
+                        FunctionObject* fn = bound_obj->fn;
+                        const LinearFunction &next_fn = program.functions[fn->fn_id];
+                        Env* new_env = new Env();
+                        new_env->parent = fn->captured_env;
+                        new_env->vars[next_fn.params[0]] = Value::from_obj(bound_obj->self);
+                        for (std::size_t i = 0; i < arg_size; ++i) {
+                            new_env->vars[next_fn.params[i + 1]] = value_stack_[callee_idx + 1 + i];
+                        }
+                        value_stack_.resize(callee_idx);
+                        call_stack_.push_back(CallFrame{fn->fn_id, 0, new_env});
+                    }
+                    else if ( auto* cls_obj = dynamic_cast<ClassObject*>(obj) ){
+                        InstanceObject* inst = new InstanceObject(cls_obj);
+                        Value init_val;
+                        bool has_init = cls_obj->lookup_attr("__init__", init_val);
+                        if (has_init && init_val.is_obj()){
+                            if (!init_val.is_obj() || init_val.as_obj()->type != ObjectType::Function){
+                                throw std::runtime_error("TypeError: expected a function");
+                            }
+                            FunctionObject* init_fn = static_cast<FunctionObject*>(init_val.as_obj());
+                            const LinearFunction &next_fn = program.functions[init_fn->fn_id];
+                            Env* new_env = new Env();
+                            new_env->parent = init_fn->captured_env;
+                            new_env->vars[next_fn.params[0]] = Value::from_obj(inst);
+                            for (std::size_t i = 0; i < arg_size; ++i) {
+                                new_env->vars[next_fn.params[i + 1]] = value_stack_[callee_idx + 1 + i];
+                            }
+                            value_stack_.resize(callee_idx);
+                            value_stack_.push_back(Value::from_obj(inst));
+                            call_stack_.push_back(CallFrame{init_fn->fn_id, 0, new_env, true});
+                        } else {
+                            value_stack_.resize(callee_idx);
+                            value_stack_.push_back(Value::from_obj(inst));
+                        }
+                    }
                     break;
                 }
                 case Op::Return: {
+                    bool discard = call_stack_.back().discard_return; 
                     call_stack_.pop_back();
+                    if (discard){
+                        value_stack_.pop_back();
+                    }
                     break;
                 }
                 case Op::UnaryNeg: {
@@ -484,6 +525,9 @@ namespace cppython {
                         case ObjectType::String :
                         case ObjectType::Set :
                         case ObjectType::Dict :
+                        case ObjectType::Class :
+                        case ObjectType::Instance :
+                        case ObjectType::BoundMethod :
                         case ObjectType::Object :
                         {
                             throw std::runtime_error("TODO: running ForIter against ObjectType that is not currently handled");
@@ -535,6 +579,26 @@ namespace cppython {
                     
                     value_stack_.resize(start_idx);
                     value_stack_.push_back(Value::from_obj(dict));
+                    break;
+                }
+                case Op::BuildClass: {
+                    std::size_t base_count = std::get<std::size_t>(instruction.operand);
+                    std::size_t start = value_stack_.size() - base_count;
+                    std::vector<ClassObject*> bases = std::vector<ClassObject*>{};
+                    for(std::size_t i = start; i < value_stack_.size(); i++){
+                        ClassObject* cls = static_cast<ClassObject*>(value_stack_[i].as_obj()); 
+                        bases.push_back(cls);
+                    }
+                    FunctionObject* body_fn = static_cast<FunctionObject*>(value_stack_[start -1].as_obj());
+                    StringObject* name_obj = static_cast<StringObject*>(value_stack_[start - 2].as_obj());
+                    std::string name = std::string(name_obj->view());
+
+                    value_stack_.resize(start - 2);
+                    Env* class_env = new Env();
+                    class_env->parent = body_fn->captured_env;
+                    ClassObject* cls = new ClassObject(name, bases, class_env);
+                    value_stack_.push_back(Value::from_obj(cls));
+                    call_stack_.push_back(CallFrame{body_fn->fn_id, 0, class_env,true});
                     break;
                 }
                 case Op::UnpackSequence: {
@@ -599,6 +663,18 @@ namespace cppython {
                     Value v = o->get_attr(attr);
                     value_stack_.pop_back();
                     value_stack_.push_back(v);
+                    break;
+                }
+                case Op::StoreAttr: {
+                    Value o = value_stack_.back();
+                    value_stack_.pop_back();
+                    Value v = value_stack_.back();
+                    value_stack_.pop_back();
+                    if (!o.is_obj()){
+                        throw std::runtime_error("Trying to store in non object");
+                    }
+                    std::string attr = std::get<std::string>(instruction.operand);
+                    o.as_obj()->set_attr(attr, v);
                     break;
                 }
                 case Op::Assert: {
