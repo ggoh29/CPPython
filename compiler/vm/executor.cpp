@@ -30,8 +30,9 @@ namespace cppython {
     }
 
     void print_value(const Value& v) {
-        switch (v.tag) { 
-            case ValueTag::None:  std::cout << "None"; break;
+        switch (v.tag) {
+            case ValueTag::Unbound: std::cout << "<unbound>"; break;
+            case ValueTag::None:    std::cout << "None"; break;
             case ValueTag::Bool:  std::cout << (v.as_bool() ? "True" : "False"); break;
             case ValueTag::Int:   std::cout << v.as_int(); break;
             case ValueTag::Float: std::cout << v.as_float(); break;
@@ -222,7 +223,8 @@ namespace cppython {
             return false;
         }
         switch (lhs.tag){
-            case ValueTag::None:  return true;                            
+            case ValueTag::Unbound: return true;
+            case ValueTag::None:    return true;                            
             case ValueTag::Bool:  return lhs.as_bool() == rhs.as_bool();  
             case ValueTag::Obj:   return lhs.as_obj() == rhs.as_obj();
             case ValueTag::Int:   return lhs.as_int() == rhs.as_int(); 
@@ -233,7 +235,8 @@ namespace cppython {
 
     bool is_truthy(const Value& v) {
         switch (v.tag) {
-            case ValueTag::None:  return false;
+            case ValueTag::Unbound: return false;
+            case ValueTag::None:    return false;
             case ValueTag::Bool:  return v.as_bool();
             case ValueTag::Int:   return v.as_int() != 0;
             case ValueTag::Float: return v.as_float() != 0.0;
@@ -425,6 +428,7 @@ namespace cppython {
                             value_stack_.push_back(Value::from_int(-(v.as_bool())));
                             break;
                         }
+                        case ValueTag::Unbound:
                         case ValueTag::None:
                         case ValueTag::Obj: {
                             break;
@@ -738,5 +742,560 @@ namespace cppython {
             }
         }
     
+    }
+
+    namespace {
+
+    Op byte_op_to_ir_op(ByteOp op) {
+        switch (op) {
+            case ByteOp::BinaryAdd:      return Op::BinaryAdd;
+            case ByteOp::BinarySub:      return Op::BinarySub;
+            case ByteOp::BinaryMul:      return Op::BinaryMul;
+            case ByteOp::BinaryDiv:      return Op::BinaryDiv;
+            case ByteOp::BinaryFloorDiv: return Op::BinaryFloorDiv;
+            case ByteOp::BinaryMod:      return Op::BinaryMod;
+            case ByteOp::BinaryPow:      return Op::BinaryPow;
+            case ByteOp::BinaryBitAnd:   return Op::BinaryBitAnd;
+            case ByteOp::BinaryBitOr:    return Op::BinaryBitOr;
+            case ByteOp::BinaryBitXor:   return Op::BinaryBitXor;
+            case ByteOp::BinaryLShift:   return Op::BinaryLShift;
+            case ByteOp::BinaryRShift:   return Op::BinaryRShift;
+            case ByteOp::CompareLt:      return Op::CompareLt;
+            case ByteOp::CompareLe:      return Op::CompareLe;
+            case ByteOp::CompareGt:      return Op::CompareGt;
+            case ByteOp::CompareGe:      return Op::CompareGe;
+            default:
+                throw std::runtime_error("Unsupported byte op for numeric dispatch: " + std::string(byte_op_name(op)));
+        }
+    }
+
+    } // namespace
+
+    void Executor::execute(const ByteProgram& program) {
+        // Build flat globals table and seed matching builtins from register_builtins().
+        std::vector<Value> globals(program.global_names.size(), Value::unbound());
+        Env builtin_env;
+        register_builtins(&builtin_env);
+        for (std::size_t i = 0; i < program.global_names.size(); ++i) {
+            auto it = builtin_env.vars.find(program.global_names[i]);
+            if (it != builtin_env.vars.end()) {
+                globals[i] = it->second;
+            }
+        }
+
+        std::vector<ByteCallFrame> call_stack_;
+        call_stack_.reserve(1024);
+        std::vector<Value> value_stack_;
+        value_stack_.reserve(4096);
+
+        call_stack_.push_back(ByteCallFrame{program.entry_id, 0, 0, 0, nullptr, false});
+
+        while (!call_stack_.empty()) {
+            ByteCallFrame& last_frame = call_stack_.back();
+            const ByteFunction& bfn = program.functions[last_frame.fn_id];
+            if (last_frame.ip >= bfn.code.size()) {
+                call_stack_.pop_back();
+                continue;
+            }
+            const ByteInst inst = bfn.code[last_frame.ip++];
+
+            /*
+            std::cout << byte_op_name(inst.op) << " " << inst.arg
+                      << "  " << bfn.name << " (fn=" << last_frame.fn_id
+                      << ", ip=" << (last_frame.ip - 1)
+                      << ", base=" << last_frame.base
+                      << ", ret=" << last_frame.return_slot
+                      << ", discard=" << (last_frame.discard_return ? "true" : "false") << ")\n";
+            std::cout << "  frames = [";
+            for (std::size_t i = 0; i < call_stack_.size(); ++i) {
+                if (i > 0) std::cout << " -> ";
+                std::cout << program.functions[call_stack_[i].fn_id].name
+                          << "(b=" << call_stack_[i].base
+                          << ",r=" << call_stack_[i].return_slot << ")";
+            }
+            std::size_t locals_end = (last_frame.base + bfn.num_locals < value_stack_.size())
+                ? (last_frame.base + bfn.num_locals) : value_stack_.size();
+            std::cout << "]\n  full   = [";
+            for (std::size_t i = 0; i < value_stack_.size(); ++i) {
+                if (i == last_frame.return_slot) std::cout << "|ret| ";
+                if (i == last_frame.base) std::cout << "|base| ";
+                if (i == locals_end && locals_end != last_frame.base) std::cout << "|ops| ";
+                std::cout << i << ":";
+                print_value(value_stack_[i]);
+                if (i + 1 < value_stack_.size()) std::cout << ", ";
+            }
+            std::cout << "]\n  locals = [";
+            for (std::size_t i = last_frame.base; i < locals_end; ++i) {
+                if (i > last_frame.base) std::cout << ", ";
+                std::cout << (i - last_frame.base) << ":";
+                print_value(value_stack_[i]);
+            }
+            std::cout << "]\n  stack  = [";
+            for (std::size_t i = locals_end; i < value_stack_.size(); ++i) {
+                if (i > locals_end) std::cout << ", ";
+                print_value(value_stack_[i]);
+            }
+            std::cout << "]\n  globals = {";
+            for (std::size_t i = 0; i < globals.size(); ++i) {
+                if (globals[i].is_unbound()) continue;
+                std::cout << program.global_names[i] << ": ";
+                print_value(globals[i]);
+                std::cout << ", ";
+            }
+            std::cout << "}";
+            if (last_frame.class_env != nullptr) {
+                std::cout << "\n  class_vars = {";
+                for (const auto& [name, val] : last_frame.class_env->vars) {
+                    std::cout << name << ": ";
+                    print_value(val);
+                    std::cout << ", ";
+                }
+                std::cout << "}";
+            }
+            std::cout << "\n" << std::endl;
+            */
+
+            switch (inst.op) {
+                case ByteOp::LoadConst: {
+                    value_stack_.push_back(bfn.constants[inst.arg]);
+                    break;
+                }
+                case ByteOp::Pop: {
+                    if (value_stack_.empty()) {
+                        throw std::runtime_error("Tried to pop an empty stack in function " + bfn.name);
+                    }
+                    value_stack_.pop_back();
+                    break;
+                }
+                case ByteOp::LoadFast: {
+                    Value v = value_stack_[last_frame.base + inst.arg];
+                    if (v.is_unbound()){
+                        throw std::runtime_error("NameError, variable is unbound");
+                    }
+                    value_stack_.push_back(v);
+                    break;
+                }
+                case ByteOp::StoreFast: {
+                    Value v = value_stack_.back();
+                    value_stack_.pop_back();
+                    value_stack_[last_frame.base + inst.arg] = v;
+                    break;
+                }
+                case ByteOp::LoadGlobal: {
+                    if (globals[inst.arg].tag == ValueTag::Unbound){
+                        throw std::runtime_error("Trying to access unbound global variable");
+                    }
+                    value_stack_.push_back(globals[inst.arg]);
+                    break;
+                }
+                case ByteOp::StoreGlobal: {
+                    Value v = value_stack_.back();
+                    value_stack_.pop_back();
+                    globals[inst.arg] = v;
+                    break;
+                }
+                case ByteOp::LoadClassVar: {
+                    std::string name = bfn.names[inst.arg];
+                    auto it = last_frame.class_env->vars.find(name);
+                    if (it != last_frame.class_env->vars.end()){
+                        value_stack_.push_back(it->second);
+                        break;
+                    }
+                    auto idx = std::find(program.global_names.begin(), program.global_names.end(), name);
+                    if (idx != program.global_names.end()) {
+                        Value gv = globals[static_cast<std::size_t>(idx - program.global_names.begin())];
+                        if (!gv.is_unbound()) {
+                            value_stack_.push_back(gv);
+                            break;
+                        }
+                    }
+                    it = builtin_env.vars.find(name);
+                    if (it != builtin_env.vars.end()) {
+                        value_stack_.push_back(it->second);
+                    }
+                    else {
+                        throw std::runtime_error("Cannot find ClassVar");
+                    }
+                    break;
+                }
+                case ByteOp::StoreClassVar: {
+                    Value v = value_stack_.back();
+                    value_stack_.pop_back();
+                    last_frame.class_env->vars[bfn.names[inst.arg]] = v;
+                    break;
+                }
+                case ByteOp::MakeFunc: {
+                    value_stack_.push_back(Value::from_obj(new FunctionObject(inst.arg, nullptr)));
+                    break;
+                }
+                case ByteOp::Call: {
+                    std::size_t arg_size = inst.arg;
+                    std::size_t callee_idx = value_stack_.size() - arg_size - 1;
+                    if (!value_stack_[callee_idx].is_obj() || value_stack_[callee_idx].as_obj() == nullptr) {
+                        throw PyRaise("TypeError", "object is not callable");
+                    }
+                    Object* obj = value_stack_[callee_idx].as_obj();
+                    switch (obj->type) {
+                        case ObjectType::Function: {
+                            FunctionObject* fn_obj = static_cast<FunctionObject*>(obj);
+                            const ByteFunction& next_fn = program.functions[fn_obj->fn_id];
+                            std::size_t base = callee_idx + 1;
+                            std::size_t return_slot = callee_idx;
+                            value_stack_.resize(base + next_fn.num_locals, Value::unbound());
+                            call_stack_.push_back(ByteCallFrame{fn_obj->fn_id, 0, base, return_slot});
+                            break;
+                        }
+                        case ObjectType::Builtin: {
+                            auto* builtin_obj = static_cast<BuiltinObject*>(obj);
+                            std::vector<Value> args = std::vector<Value>{};
+                            for (std::size_t i = callee_idx + 1; i < value_stack_.size(); ++i) {
+                                args.push_back(value_stack_[i]);
+                            };
+                            Value v = builtin_obj->fn(args);
+                            value_stack_.resize(callee_idx);
+                            value_stack_.push_back(v);
+                            break;
+                        }
+                        case ObjectType::BoundMethod: {
+                            auto* bound_obj = static_cast<BoundMethodObject*>(obj);
+                            const ByteFunction &next_fn = program.functions[bound_obj->fn->fn_id];
+                            value_stack_[callee_idx] = Value::from_obj(bound_obj->self);
+                            std::size_t base = callee_idx;
+                            std::size_t return_slot = callee_idx;
+                            value_stack_.resize(base + next_fn.num_locals, Value::unbound());
+                            call_stack_.push_back(ByteCallFrame{bound_obj->fn->fn_id, 0, base, return_slot});
+                            break;
+                        }
+                        case ObjectType::Class: {
+                            auto* cls_obj = static_cast<ClassObject*>(obj);
+                            InstanceObject* inst = new InstanceObject(cls_obj);
+                            Value init_val;
+                            bool has_init = cls_obj->lookup_attr("__init__", init_val);
+                            if (has_init && init_val.is_obj()){
+                                if (init_val.as_obj()->type == ObjectType::Builtin) {
+                                    auto* init_builtin = static_cast<BuiltinObject*>(init_val.as_obj());
+                                    std::vector<Value> init_args;
+                                    init_args.reserve(arg_size + 1);
+                                    init_args.push_back(Value::from_obj(inst));
+                                    for (std::size_t i = 0; i < arg_size; ++i) {
+                                        init_args.push_back(value_stack_[callee_idx + 1 + i]);
+                                    }
+                                    init_builtin->fn(init_args);
+                                    value_stack_.resize(callee_idx);
+                                    value_stack_.push_back(Value::from_obj(inst));
+                                }
+                                else if (init_val.as_obj()->type == ObjectType::Function) {
+                                    auto* fn = static_cast<FunctionObject*>(init_val.as_obj());
+                                    const ByteFunction &next_fn = program.functions[fn->fn_id];
+                                    value_stack_[callee_idx] = Value::from_obj(inst);
+                                    std::size_t base = callee_idx;
+                                    std::size_t return_slot = callee_idx + 1;
+                                    value_stack_.resize(base + next_fn.num_locals, Value::unbound());
+                                    call_stack_.push_back(ByteCallFrame{fn->fn_id, 0, base, return_slot, nullptr, true});
+                                }
+                            } else {
+                                value_stack_.resize(callee_idx);
+                                value_stack_.push_back(Value::from_obj(inst));
+                            }
+                            break;
+                        }
+                        default:
+                            throw PyRaise("TypeError", "object is not callable");
+                    }
+                    break;
+                }
+                case ByteOp::Return: {
+                    Value ret = value_stack_.back();
+                    std::size_t return_slot = last_frame.return_slot;
+                    bool discard = last_frame.discard_return;           
+                    call_stack_.pop_back();
+                    value_stack_.resize(return_slot);
+                    if (!discard){ value_stack_.push_back(ret); }
+                    break;
+                }
+                case ByteOp::UnaryNeg: {
+                    Value v = value_stack_.back();
+                    value_stack_.pop_back();
+                    switch (v.tag) {
+                        case ValueTag::Int:   value_stack_.push_back(Value::from_int(-v.as_int())); break;
+                        case ValueTag::Float: value_stack_.push_back(Value::from_float(-v.as_float())); break;
+                        case ValueTag::Bool:  value_stack_.push_back(Value::from_int(-v.as_bool())); break;
+                        case ValueTag::Unbound:
+                        case ValueTag::None:
+                        case ValueTag::Obj:
+                            break;
+                    }
+                    break;
+                }
+                case ByteOp::UnaryNot: {
+                    Value v = value_stack_.back();
+                    value_stack_.pop_back();
+                    value_stack_.push_back(Value::from_bool(!is_truthy(v)));
+                    break;
+                }
+                case ByteOp::BinaryAdd:
+                case ByteOp::BinarySub:
+                case ByteOp::BinaryMul:
+                case ByteOp::BinaryDiv:
+                case ByteOp::BinaryFloorDiv:
+                case ByteOp::BinaryMod:
+                case ByteOp::BinaryPow:
+                case ByteOp::BinaryBitAnd:
+                case ByteOp::BinaryBitOr:
+                case ByteOp::BinaryBitXor:
+                case ByteOp::BinaryLShift:
+                case ByteOp::BinaryRShift:
+                case ByteOp::CompareLt:
+                case ByteOp::CompareLe:
+                case ByteOp::CompareGt:
+                case ByteOp::CompareGe: {
+                    Value rhs = value_stack_.back();
+                    value_stack_.pop_back();
+                    Value lhs = value_stack_.back();
+                    value_stack_.pop_back();
+                    value_stack_.push_back(exec_binary_numeric(byte_op_to_ir_op(inst.op), lhs, rhs));
+                    break;
+                }
+                case ByteOp::CompareEq:
+                case ByteOp::CompareNe: {
+                    Value rhs = value_stack_.back();
+                    value_stack_.pop_back();
+                    Value lhs = value_stack_.back();
+                    value_stack_.pop_back();
+                    bool eq = values_equal(lhs, rhs);
+                    value_stack_.push_back(Value::from_bool(inst.op == ByteOp::CompareEq ? eq : !eq));
+                    break;
+                }
+                case ByteOp::CompareIs:
+                case ByteOp::CompareIsNot: {
+                    Value rhs = value_stack_.back();
+                    value_stack_.pop_back();
+                    Value lhs = value_stack_.back();
+                    value_stack_.pop_back();
+                    bool eq = is_identical(lhs, rhs);
+                    value_stack_.push_back(Value::from_bool(inst.op == ByteOp::CompareIs ? eq : !eq));
+                    break;
+                }
+                case ByteOp::CompareIn:
+                case ByteOp::CompareNotIn: {
+                    Value rhs = value_stack_.back();
+                    value_stack_.pop_back();
+                    Value lhs = value_stack_.back();
+                    value_stack_.pop_back();
+                    bool eq = rhs.as_obj()->contains(lhs);
+                    value_stack_.push_back(Value::from_bool(inst.op == ByteOp::CompareIn ? eq : !eq));
+                    break;
+                }
+                case ByteOp::Jump: {
+                    last_frame.ip = inst.arg;
+                    break;
+                }
+                case ByteOp::JumpIfFalse: {
+                    Value cond = value_stack_.back();
+                    value_stack_.pop_back();
+                    if (!is_truthy(cond)) {
+                        last_frame.ip = inst.arg;
+                    }
+                    break;
+                }
+                case ByteOp::JumpIfFalseOrPop: {
+                    Value cond = value_stack_.back();
+                    if (!is_truthy(cond)) {
+                        last_frame.ip = inst.arg;
+                    } else {
+                        value_stack_.pop_back();
+                    }
+                    break;
+                }
+                case ByteOp::JumpIfTrueOrPop: {
+                    Value cond = value_stack_.back();
+                    if (is_truthy(cond)) {
+                        last_frame.ip = inst.arg;
+                    } else {
+                        value_stack_.pop_back();
+                    }
+                    break;
+                }
+                case ByteOp::GetIter: {
+                    Object* iter = value_stack_.back().as_obj();
+                    Value new_iter = Value::from_obj(iter->make_iter());
+                    value_stack_.pop_back();
+                    value_stack_.push_back(new_iter);
+                    break;
+                }
+                case ByteOp::ForIter: {
+                    Object* iter = value_stack_.back().as_obj();
+                    if (iter->type == ObjectType::Iterator) {
+                        Value v;
+                        auto* r_obj = static_cast<IterObject*>(iter);
+                        if (r_obj->next(v)) {
+                            value_stack_.push_back(v);
+                        } else {
+                            value_stack_.pop_back();
+                            last_frame.ip = inst.arg;
+                        }
+                    } else {
+                        throw std::runtime_error("TODO: running ForIter against unhandled ObjectType");
+                    }
+                    break;
+                }
+                case ByteOp::BuildList: {
+                    std::size_t arg_size = inst.arg;
+                    std::size_t start_idx = value_stack_.size() - arg_size;
+                    ListObject* l = new ListObject(arg_size);
+                    for (std::size_t i = start_idx; i < value_stack_.size(); ++i) {
+                        l->append(std::move(value_stack_[i]));
+                    }
+                    value_stack_.resize(start_idx);
+                    value_stack_.push_back(Value::from_obj(l));
+                    break;
+                }
+                case ByteOp::BuildTuple: {
+                    std::size_t arg_size = inst.arg;
+                    std::size_t start_idx = value_stack_.size() - arg_size;
+                    TupleObject* tple = new TupleObject(value_stack_.data() + start_idx, arg_size);
+                    value_stack_.resize(start_idx);
+                    value_stack_.push_back(Value::from_obj(tple));
+                    break;
+                }
+                case ByteOp::BuildSet: {
+                    std::size_t arg_size = inst.arg;
+                    std::size_t start_idx = value_stack_.size() - arg_size;
+                    SetObject* set = new SetObject(arg_size);
+                    for (std::size_t i = start_idx; i < value_stack_.size(); ++i) {
+                        set->add(std::move(value_stack_[i]));
+                    }
+                    value_stack_.resize(start_idx);
+                    value_stack_.push_back(Value::from_obj(set));
+                    break;
+                }
+                case ByteOp::BuildDict: {
+                    std::size_t arg_size = inst.arg;
+                    std::size_t start_idx = value_stack_.size() - (arg_size * 2);
+                    DictObject* dict = new DictObject(arg_size);
+                    for (std::size_t i = start_idx; i < value_stack_.size(); i += 2) {
+                        dict->set_item(std::move(value_stack_[i]), std::move(value_stack_[i + 1]));
+                    }
+                    value_stack_.resize(start_idx);
+                    value_stack_.push_back(Value::from_obj(dict));
+                    break;
+                }
+                case ByteOp::BuildClass: {
+                    std::size_t base_count = static_cast<std::size_t>(inst.arg);
+                    std::size_t start = value_stack_.size() - base_count;
+                    std::vector<ClassObject*> bases = std::vector<ClassObject*>{};
+                    bases.reserve(value_stack_.size() - start);
+                    for(std::size_t i = start; i < value_stack_.size(); i++){
+                        ClassObject* cls = static_cast<ClassObject*>(value_stack_[i].as_obj()); 
+                        bases.push_back(cls);
+                    }
+                    FunctionObject* body_fn = static_cast<FunctionObject*>(value_stack_[start -1].as_obj());
+                    StringObject* name_obj = static_cast<StringObject*>(value_stack_[start - 2].as_obj());
+                    std::string name = std::string(name_obj->view());
+
+                    value_stack_.resize(start - 2);
+                    Env* class_env = new Env();
+                    class_env->parent = body_fn->captured_env;
+                    ClassObject* cls = new ClassObject(name, bases, class_env);
+                    value_stack_.push_back(Value::from_obj(cls));
+                    call_stack_.push_back(ByteCallFrame{body_fn->fn_id, 0, value_stack_.size(), value_stack_.size(), class_env, true});
+                    break;
+                }
+                case ByteOp::UnpackSequence: {
+                    std::size_t size = inst.arg;
+                    Value v = value_stack_.back();
+                    value_stack_.pop_back();
+                    if (!v.is_obj()) {
+                        throw std::runtime_error("Trying to unpack non object!");
+                    }
+                    Object* o = v.as_obj();
+                    if (o->len() != size) {
+                        throw std::runtime_error(
+                            "Trying to unpack an object of size " + std::to_string(o->len()) +
+                            " into " + std::to_string(size) + " elements!"
+                        );
+                    }
+                    for (; size-- > 0;) {
+                        value_stack_.push_back(o->get_item(Value::from_int(size)));
+                    }
+                    break;
+                }
+                case ByteOp::LoadSubscript: {
+                    Value idx = std::move(value_stack_.back());
+                    value_stack_.pop_back();
+                    if (!value_stack_.back().is_obj()) {
+                        throw std::runtime_error("TypeError: object is not subscriptable");
+                    }
+                    Object* o = value_stack_.back().as_obj();
+                    value_stack_.pop_back();
+                    value_stack_.push_back(o->get_item(idx));
+                    break;
+                }
+                case ByteOp::StoreSubscript: {
+                    Value idx = std::move(value_stack_.back());
+                    value_stack_.pop_back();
+                    if (!value_stack_.back().is_obj()) {
+                        throw std::runtime_error("TypeError: object does not support item assignment");
+                    }
+                    Object* o = value_stack_.back().as_obj();
+                    value_stack_.pop_back();
+                    Value v = value_stack_.back();
+                    value_stack_.pop_back();
+                    o->set_item(idx, v);
+                    break;
+                }
+                case ByteOp::DeleteSubscript: {
+                    Value key = std::move(value_stack_.back());
+                    value_stack_.pop_back();
+                    Value obj = std::move(value_stack_.back());
+                    value_stack_.pop_back();
+                    if (!obj.is_obj()) {
+                        throw std::runtime_error("TypeError: object does not support item deletion");
+                    }
+                    obj.as_obj()->del_item(key);
+                    break;
+                }
+                case ByteOp::LoadAttr: {
+                    if (!value_stack_.back().is_obj()){
+                        throw std::runtime_error("AttributeError: object has no attribute.");
+                    }
+                    Object* o = value_stack_.back().as_obj();
+                    const std::string& attr = bfn.names[inst.arg];
+                    Value v = o->get_attr(attr);
+                    value_stack_.pop_back();
+                    value_stack_.push_back(v);
+                    break;
+                }
+                case ByteOp::StoreAttr: {
+                    Value o = value_stack_.back();
+                    value_stack_.pop_back();
+                    Value v = value_stack_.back();
+                    value_stack_.pop_back();
+                    if (!o.is_obj()){
+                        throw std::runtime_error("Trying to store in non object");
+                    }
+                    const std::string& attr = bfn.names[inst.arg];
+                    o.as_obj()->set_attr(attr, v);
+                    break;
+                }
+                case ByteOp::Raise: {
+                    throw std::runtime_error("TODO: ByteOp::Raise");
+                }
+                case ByteOp::MatchException: {
+                    throw std::runtime_error("TODO: ByteOp::MatchException");
+                }
+                case ByteOp::Assert: {
+                    Value cond = value_stack_.back();
+                    value_stack_.pop_back();
+                    if (!is_truthy(cond)) {
+                        throw std::runtime_error(
+                            "AssertionError: assertion failed in " + bfn.name +
+                            " at ip " + std::to_string(last_frame.ip)
+                        );
+                    }
+                    break;
+                }
+            }
+        }
     }
 }

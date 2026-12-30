@@ -109,6 +109,7 @@ struct LinearFunction {
     std::vector<std::string> params;
     std::vector<Instruction> code;
     std::vector<ExceptionEntry> exception_table;
+    bool is_class_body = false;
 };
 
 struct LinearProgram {

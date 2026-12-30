@@ -3,6 +3,7 @@
 
 import argparse
 from pathlib import Path
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -18,7 +19,7 @@ def extract_result(stdout: str) -> str:
 
 def run_once(interpreter: str, script_path: Path) -> tuple[int, float, str, str]:
     start = time.perf_counter()
-    proc = subprocess.run([interpreter, str(script_path)], capture_output=True, text=True)
+    proc = subprocess.run(shlex.split(interpreter) + [str(script_path)], capture_output=True, text=True)
     elapsed_ms = (time.perf_counter() - start) * 1000.0
     return proc.returncode, elapsed_ms, proc.stdout, proc.stderr
 

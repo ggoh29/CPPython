@@ -1,6 +1,7 @@
 #include "frontend/lexer.hpp"
 #include "frontend/parser.hpp"
 #include "ir/linearizer.hpp"
+#include "bytecode/compiler.hpp"
 #include "vm/executor.hpp"
 
 #include <fstream>
@@ -27,6 +28,8 @@ int main(int argc, char* argv[]) {
         bool dump_tokens = false;
         bool dump_ast_flag = false;
         bool dump_ir_flag = false;
+        bool dump_bc_flag = false;
+        bool run_fast = false;
         std::string file_path;
 
         for (int i = 1; i < argc; ++i) {
@@ -37,6 +40,10 @@ int main(int argc, char* argv[]) {
                 dump_ast_flag = true;
             } else if (arg == "--ir") {
                 dump_ir_flag = true;
+            } else if (arg == "--bc") {
+                dump_bc_flag = true;
+            } else if (arg == "--fast") {
+                run_fast = true;
             } else if (file_path.empty()) {
                 file_path = std::string(arg);
             } else {
@@ -63,7 +70,7 @@ int main(int argc, char* argv[]) {
                 }
                 std::cout << "\n";
             }
-            if (!dump_ast_flag && !dump_ir_flag) {
+            if (!dump_ast_flag && !dump_ir_flag && !dump_bc_flag) {
                 return 0;
             }
             std::cout << "\n";
@@ -86,7 +93,20 @@ int main(int argc, char* argv[]) {
         }
 
         cppython::Executor executor;
-        executor.execute(program);
+        if (dump_bc_flag || run_fast) {
+            cppython::ByteProgram byte_program = cppython::BytecodeCompiler::compile(program);
+            if (dump_bc_flag) {
+                cppython::dump_bytecode(byte_program, std::cout);
+                std::cout << "\n";
+            }
+            if (run_fast) {
+                executor.execute(byte_program);
+            } else {
+                executor.execute(program);
+            }
+        } else {
+            executor.execute(program);
+        }
 
         std::cout << "File content read successfully. Size: " << content.size() << " bytes.\n";
         std::cout << "Parsed " << mod.body.size() << " top-level statement(s).\n";

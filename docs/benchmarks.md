@@ -1,0 +1,98 @@
+# CPPython — Benchmark Log
+
+Tracking end-to-end performance against CPython as runtime and compiler optimizations from [skill.md](skill.md) are implemented.
+
+## Environment & Workload
+- **CPU:** Intel Core i7-7700 @ 3.60 GHz
+- **Compiler:** `g++` 15.2.0 (Ubuntu 15.2.0-16ubuntu1), C++20 (`-Wall -Wextra`)
+- **Reference Interpreter:** CPython 3.15.3 (`~/miniconda3/envs/py315/bin/python`, conda-forge PGO+LTO+`mimalloc`, `--enable-experimental-jit=yes-off`; early M0/M1 runs also noted against system CPython 3.14.4)
+- **Benchmark:** `benchmarks/lob.py` (default `NUM_EVENTS = 50000`, seeds `42`, `1337`, `99999`; M0 and early M1 used `20000`)
+  - Hybrid Limit Order Book: doubly-linked `Order` queues per `PriceLevel`, 64-tick flat array near touch + `dict`/binary-heap for deeper levels, `dict` `order_id -> Order` with lazy cancellation + periodic cleanup every 256 cancels, `SFC32` PRNG, and full invariant + deterministic `LOB_RESULT` checksum parity check against CPython.
+- **Harness:** `python3 benchmarks/run_lob.py --python ~/miniconda3/envs/py315/bin/python --cppython ./build-release/cppython --events 50000`
+
+---
+
+## Summary Table
+
+| Milestone | Date | Build | LOB CPPython | Reference CPython | Ratio (CPPython / CPython) | Key Change |
+| :--- | :--- | :--- | ---: | ---: | ---: | :--- |
+| **M0 — Initial Bring-up** | 2026-12-29 | Debug (`-O0 -g`) | ~4,199 ms (20k) | ~105 ms (3.14.4) | **~39.9×** | First full LOB bit-for-bit match on naive IR VM |
+| **M1 — Release Build** | 2026-12-30 | Release (`-O3 -DNDEBUG`) | ~700–900 ms (20k) | ~120–240 ms (3.14.4) | **~3.7×–6.7×** | Switched CMake to Release (`-O3`), zero VM code changes |
+| **M1 — Release Baseline (3.15)** | 2026-12-30 | Release (`-O3 -DNDEBUG`) | ~1,400 ms (50k) | ~302 ms (3.15.3) | **~4.68×** | Official 50k-event baseline vs CPython 3.15.3 (`-O3`, naive IR VM) |
+| **M2 — Bytecode + Flat Stack (`--fast`)** | 2026-12-30 | Release (`-O3 -DNDEBUG`) | ~404 ms (50k) | ~257 ms (3.15.3) | **~1.57×** | 8-byte `ByteProgram` (`LOAD_FAST`/`LOAD_GLOBAL`/`LOAD_CONST`) + unified flat `value_stack_` frames (no per-call `Env*`) |
+
+---
+
+## Detailed Milestones
+
+### Milestone 0 — Initial Bring-up (Debug `-O0`, ~40× CPython)
+- **Date:** 2026-12-29 (working tree on top of `b48b09d`)
+- **Build:** `build/` (`CMAKE_BUILD_TYPE=Debug`, `-g`, no optimization)
+- **Tests passing:** `01_arithmetic` through `06_classes` (6/7 basic tests) + `benchmarks/lob.py` bit-for-bit parity on all 3 seeds.
+- **Results (`python3 benchmarks/run_lob.py`):**
+
+| Seed | CPython 3.14.4 | CPPython (Debug) | Ratio | Checksum (`LOB_RESULT`) |
+| ---: | ---: | ---: | ---: | :--- |
+| `42` | 101.2 ms | 3,980.4 ms | 39.34× | `42 4036 67822 747532306 4162 101515 9990 9995` |
+| `1337` | 107.7 ms | 4,241.5 ms | 39.37× | `1337 3993 66953 964668679 4236 105469 10027 10031` |
+| `99999` | 107.1 ms | 4,376.0 ms | 40.85× | `99999 4019 66376 237021181 4047 101446 9966 9969` |
+
+- **Runtime architecture state at M0:**
+  - **Value representation:** 16-byte tagged union `Value` (`None`, `Bool`, `Int`, `Float`, `Obj*`).
+  - **IR & dispatch:** Direct execution of `LinearProgram` with ~40-byte `Instruction` (`std::variant<..., std::string, ...>`) in a `switch` loop; string literals allocate a fresh `StringObject` on every execution.
+  - **Scopes & calls:** Explicit `CallFrame` stack, but every function/method call heap-allocates a `new Env()` (`std::unordered_map<std::string, Value>`) and every `LoadVar`/`StoreVar` hashes variable names up the `Env* -> parent` chain.
+  - **Classes & methods:** C3 MRO on `ClassObject`; per-instance `std::unordered_map<std::string, Value>` for attributes; every method lookup (`self.foo`) allocates a new `BoundMethodObject`; `Op::Call` uses `dynamic_cast`.
+  - **Containers:** Custom `ListObject` (~1.125× growth), exact-sized `TupleObject` & `StringObject` (cached `fasthash64`), open-addressing `SetObject`, CPython-style compact+sparse `DictObject` (`int32_t` indices + dense insertion-ordered `DictEntry[]`).
+  - **Memory management:** Raw `new` / `std::malloc` (no GC yet).
+
+---
+
+### Milestone 1 — Release Build (`-O3 -DNDEBUG`, ~3.7×–6.7× CPython)
+- **Date:** 2026-12-30 (working tree on top of `b48b09d` + zero-cost exception scaffolding)
+- **Build:** `build-release/` (`cmake -B build-release -DCMAKE_BUILD_TYPE=Release`, `-O3 -DNDEBUG`)
+- **Runtime architecture state:** Identical to M0 (same naive IR VM, heap `Env*`, string-keyed maps, `BoundMethodObject`, `dynamic_cast`, plus zero-cost exception scaffolding), compiler optimization flag only.
+- **Results (`python3 benchmarks/run_lob.py --cppython ./build-release/cppython` vs CPython 3.14.4, 20k events):**
+  - **Run 1:**
+    - `seed=42`: CPython `122.6 ms` | CPPython `817.8 ms` (`6.67×`)
+    - `seed=1337`: CPython `245.9 ms` | CPPython `786.0 ms` (`3.20×`)
+    - `seed=99999`: CPython `120.4 ms` | CPPython `471.4 ms` (`3.92×`)
+  - **Run 2:**
+    - `seed=42`: CPython `237.5 ms` | CPPython `888.7 ms` (`3.74×`)
+    - `seed=1337`: CPython `199.1 ms` | CPPython `898.4 ms` (`4.51×`)
+    - `seed=99999`: CPython `310.3 ms` | CPPython `905.1 ms` (`2.92×`)
+  - *(Note: all 3 seeds matched CPython's `LOB_RESULT` checksums identically; host CPU load caused some run-to-run wall-clock variance, so future milestones should also compare on larger `--events 50000` runs or multi-run medians.)*
+
+- **Official 50k-event baseline vs CPython 3.15.3 (`~/miniconda3/envs/py315/bin/python`, `--events 50000`):**
+
+| Seed | CPython 3.15.3 | CPPython (Release) | Ratio | Checksum (`LOB_RESULT`) |
+| ---: | ---: | ---: | ---: | :--- |
+| `42` | 258.3 ms | 1,231.4 ms | 4.77× | `42 10061 167760 975204101 10498 258633 9981 9991` |
+| `1337` | 268.2 ms | 1,310.8 ms | 4.89× | `1337 10218 170807 721028149 10399 257083 10030 10037` |
+| `99999` | 378.4 ms | 1,656.5 ms | 4.38× | `99999 10329 171988 717339183 10211 253096 9986 9992` |
+
+  - **Mean:** CPython 3.15.3 `~301.6 ms` | CPPython Release `~1,399.6 ms` | **Ratio `~4.68×`** (`4.38×–4.89×`).
+  - *(All 3 seeds matched CPython 3.15.3 bit-for-bit.)*
+
+---
+
+### Milestone 2 — Bytecode Compiler + Flat Stack (`--fast`, ~1.57× CPython 3.15.3)
+- **Date:** 2026-12-30
+- **Build:** `build-release/` (`-O3 -DNDEBUG`)
+- **Command:** `python3 benchmarks/run_lob.py --python ~/miniconda3/envs/py315/bin/python --cppython "./build-release/cppython --fast" --events 50000`
+- **Results (50k events vs CPython 3.15.3):**
+
+| Seed | CPython 3.15.3 | CPPython `--fast` (Release) | Ratio | Checksum (`LOB_RESULT`) |
+| ---: | ---: | ---: | ---: | :--- |
+| `42` | 283.9 ms | 391.3 ms | 1.38× | `42 10061 167760 975204101 10498 258633 9981 9991` |
+| `1337` | 247.7 ms | 417.9 ms | 1.69× | `1337 10218 170807 721028149 10399 257083 10030 10037` |
+| `99999` | 240.0 ms | 401.8 ms | 1.67× | `99999 10329 171988 717339183 10211 253096 9986 9992` |
+
+  - **Mean:** CPython 3.15.3 `~257.2 ms` | CPPython `--fast` `~403.7 ms` | **Ratio `~1.57×`** (`1.38×–1.69×`) — **~3.47× speedup** over M1 (`~1,399.6 ms`).
+  - *(All 3 seeds matched CPython 3.15.3 bit-for-bit.)*
+- **What changed:**
+  - `LinearProgram → ByteProgram` compiler (`compiler/bytecode/`) emitting compact 8-byte `ByteInst` (`ByteOp` + `uint32_t arg`).
+  - Per-function constant pool with pre-allocated `StringObject`s (`LoadConst`) and interned attribute/class-var name tables.
+  - Slot-indexed `LoadFast` / `StoreFast` directly in the unified `value_stack_` frame (`frame.base + slot`) — zero heap `Env*` allocations per call and zero string-keyed local lookups.
+  - Flat module `globals` vector (`LoadGlobal` / `StoreGlobal`).
+  - Zero-copy `BoundMethod` and `__init__` dispatch (overwrite `value_stack_[callee_idx]` with `self`), plus `ObjectType` switch instead of `dynamic_cast`.
+- **Parity caveats:** No GC/refcounting yet, and closures (`CellObject`/`LoadDeref`) and zero-cost exceptions (`Raise`/`MatchException`) are not yet wired into `ByteProgram` — though neither exceptions nor closures add happy-path overhead on `lob.py`.

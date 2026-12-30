@@ -6,11 +6,12 @@ namespace cppython {
 
 class Object; // forward declaration — no need to include object.hpp here                                                                                                                                                                              
                                                                                                                                                                                                                                                         
-enum class ValueTag : std::uint8_t {                                                                                                                                                                                                                   
-    None,                                                                                                                                                                                                                                              
+enum class ValueTag : std::uint8_t {
+    Unbound,
+    None,
     Bool,
-    Int,                                                                                                                                                                                                                                               
-    Float,                                                                                                                                                                                                                                             
+    Int,
+    Float,
     Obj,
 };
 
@@ -26,6 +27,7 @@ struct Value {
     // Constructors / factories
     Value() : tag(ValueTag::None), i(0) {}
 
+    static Value unbound()              { Value val; val.tag = ValueTag::Unbound; val.i = 0; return val; }
     static Value none()                 { return Value{}; }
     static Value from_bool(bool v)      { Value val; val.tag = ValueTag::Bool;  val.b = v;   return val; }
     static Value from_int(std::int64_t v){ Value val; val.tag = ValueTag::Int;   val.i = v;   return val; }
@@ -33,7 +35,8 @@ struct Value {
     static Value from_obj(Object* o)    { Value val; val.tag = ValueTag::Obj;   val.obj = o; return val; }
 
     // Type checks
-    bool is_none()  const { return tag == ValueTag::None; }
+    bool is_unbound() const { return tag == ValueTag::Unbound; }
+    bool is_none()    const { return tag == ValueTag::None; }
     bool is_bool()  const { return tag == ValueTag::Bool; }
     bool is_int()   const { return tag == ValueTag::Int; }
     bool is_float() const { return tag == ValueTag::Float; }

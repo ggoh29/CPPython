@@ -72,7 +72,8 @@ Value builtin_print(const std::vector<Value>& args) {
         }
         const Value& v = args[i];
         switch (v.tag) {
-            case ValueTag::None:  std::cout << "None"; break;
+            case ValueTag::Unbound: std::cout << "<unbound>"; break;
+            case ValueTag::None:    std::cout << "None"; break;
             case ValueTag::Bool:  std::cout << (v.as_bool() ? "True" : "False"); break;
             case ValueTag::Int:   std::cout << v.as_int(); break;
             case ValueTag::Float: std::cout << v.as_float(); break;

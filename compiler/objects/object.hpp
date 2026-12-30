@@ -96,6 +96,8 @@ inline bool values_equal(const Value& lhs, const Value& rhs) {
 
 inline std::uint64_t hash_value(const Value& v) {
     switch (v.tag) {
+        case ValueTag::Unbound:
+            throw PyRaise("TypeError", "unhashable type");
         case ValueTag::None:
             return splitmix64(0x9e3779b97f4a7c15ULL);
         case ValueTag::Bool:

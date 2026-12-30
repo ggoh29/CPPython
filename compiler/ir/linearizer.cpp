@@ -310,6 +310,7 @@ void Linearizer::emit_stmt(const Stmt* stmt, std::size_t fn_id) {
         case StmtKind::ClassDef: {
             const auto* cls = static_cast<const ClassDefStmt*>(stmt);
             std::size_t id = create_function(cls->name, {});
+            program_.functions[id].is_class_body = true;
             emit_stmt_list(cls->body, id);
             emit(id, Instruction{Op::PushNone});
             emit(id, Instruction{Op::Return});
