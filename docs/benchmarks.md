@@ -20,6 +20,7 @@ Tracking end-to-end performance against CPython as runtime and compiler optimiza
 | **M1 — Release Build** | 2026-12-30 | Release (`-O3 -DNDEBUG`) | ~700–900 ms (20k) | ~120–240 ms (3.14.4) | **~3.7×–6.7×** | Switched CMake to Release (`-O3`), zero VM code changes |
 | **M1 — Release Baseline (3.15)** | 2026-12-30 | Release (`-O3 -DNDEBUG`) | ~1,400 ms (50k) | ~302 ms (3.15.3) | **~4.68×** | Official 50k-event baseline vs CPython 3.15.3 (`-O3`, naive IR VM) |
 | **M2 — Bytecode + Flat Stack (`--fast`)** | 2026-12-30 | Release (`-O3 -DNDEBUG`) | ~404 ms (50k) | ~257 ms (3.15.3) | **~1.57×** | 8-byte `ByteProgram` (`LOAD_FAST`/`LOAD_GLOBAL`/`LOAD_CONST`) + unified flat `value_stack_` frames (no per-call `Env*`) |
+| **M3 — Inline Int-Int Fast Paths** | 2026-12-31 | Release (`-O3 -DNDEBUG`) | ~475 ms (50k) | ~307 ms (3.15.3) | **~1.56×** | Inlined int-int fast paths for arithmetic/bitwise/compare ops + removed `byte_op_to_ir_op`; `gprof` confirms 18.5M calls eliminated (`-O3` already inlined most of it) |
 
 ---
 
@@ -96,3 +97,27 @@ Tracking end-to-end performance against CPython as runtime and compiler optimiza
   - Flat module `globals` vector (`LoadGlobal` / `StoreGlobal`).
   - Zero-copy `BoundMethod` and `__init__` dispatch (overwrite `value_stack_[callee_idx]` with `self`), plus `ObjectType` switch instead of `dynamic_cast`.
 - **Parity caveats:** No GC/refcounting yet, and closures (`CellObject`/`LoadDeref`) and zero-cost exceptions (`Raise`/`MatchException`) are not yet wired into `ByteProgram` — though neither exceptions nor closures add happy-path overhead on `lob.py`.
+
+---
+
+### Milestone 3 — Inline Int-Int Fast Paths (v3, ~1.56× CPython 3.15.3)
+- **Date:** 2026-12-31
+- **Build:** `build-release/` (`-O3 -DNDEBUG`)
+- **Command:** `python3 benchmarks/run_lob.py --python ~/miniconda3/envs/py315/bin/python --cppython "./build-release/cppython --fast" --events 50000`
+- **Results (50k events vs CPython 3.15.3):**
+
+| Seed | CPython 3.15.3 | CPPython `--fast` (Release) | Ratio | Checksum (`LOB_RESULT`) |
+| ---: | ---: | ---: | ---: | :--- |
+| `42` | 261.7 ms | 428.3 ms | 1.64× | `42 10061 167760 975204101 10498 258633 9981 9991` |
+| `1337` | 358.4 ms | 531.6 ms | 1.48× | `1337 10218 170807 721028149 10399 257083 10030 10037` |
+| `99999` | 300.3 ms | 464.3 ms | 1.55× | `99999 10329 171988 717339183 10211 253096 9986 9992` |
+
+  - **Mean:** CPython 3.15.3 `~306.8 ms` | CPPython `--fast` `~474.7 ms` | **Ratio `~1.56×`** (`1.48×–1.64×`), essentially unchanged from M2's `~1.57×`.
+  - *(All 3 seeds matched CPython 3.15.3 bit-for-bit.)*
+- **What changed:**
+  - Replaced shared binary/comparison cases in `Executor::execute(const ByteProgram&)` with per-opcode in-place `Value& lhs` int-int fast paths (`+`, `-`, `*`, `//`, `%`, `&`, `|`, `^`, `<<`, `>>`, `<`, `<=`, `>`, `>=`, `==`, `!=`).
+  - Removed `byte_op_to_ir_op` and the redundant early `lhs.is_int() && rhs.is_int()` check from `exec_binary_numeric`.
+- **Profiling takeaway (`gprof`, `-O2 -g -pg`, 200k events, 1.39s total):**
+  - `exec_binary_numeric` (18.51M calls), `int_op` (18.51M calls), and `values_equal` (1.57M calls) completely disappeared from the flat profile.
+  - `-O3` barely moved because GCC had already inlined much of `exec_binary_numeric`/`int_op` in Release, whereas `-pg` inflated call overhead.
+  - The clear remaining non-dispatch bottleneck is **attribute lookup & mutation (~23.7% / 0.33s)**: 22.81M `unordered_map::find`, 19.43M `InstanceObject::get_attr`, 5.76M `operator[]`, and 1.00M `_M_insert_unique_node`.

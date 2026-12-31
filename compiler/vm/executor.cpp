@@ -181,9 +181,6 @@ namespace cppython {
     }
 
     Value exec_binary_numeric(Op op, const Value& lhs, const Value& rhs) {
-        if (lhs.is_int() && rhs.is_int()) {
-            return int_op(op, lhs.as_int(), rhs.as_int());
-        }
         if (is_numeric(lhs) && is_numeric(rhs)) {
             if (!lhs.is_float() && !rhs.is_float()) {
                 return int_op(op, to_int(lhs), to_int(rhs));
@@ -744,33 +741,6 @@ namespace cppython {
     
     }
 
-    namespace {
-
-    Op byte_op_to_ir_op(ByteOp op) {
-        switch (op) {
-            case ByteOp::BinaryAdd:      return Op::BinaryAdd;
-            case ByteOp::BinarySub:      return Op::BinarySub;
-            case ByteOp::BinaryMul:      return Op::BinaryMul;
-            case ByteOp::BinaryDiv:      return Op::BinaryDiv;
-            case ByteOp::BinaryFloorDiv: return Op::BinaryFloorDiv;
-            case ByteOp::BinaryMod:      return Op::BinaryMod;
-            case ByteOp::BinaryPow:      return Op::BinaryPow;
-            case ByteOp::BinaryBitAnd:   return Op::BinaryBitAnd;
-            case ByteOp::BinaryBitOr:    return Op::BinaryBitOr;
-            case ByteOp::BinaryBitXor:   return Op::BinaryBitXor;
-            case ByteOp::BinaryLShift:   return Op::BinaryLShift;
-            case ByteOp::BinaryRShift:   return Op::BinaryRShift;
-            case ByteOp::CompareLt:      return Op::CompareLt;
-            case ByteOp::CompareLe:      return Op::CompareLe;
-            case ByteOp::CompareGt:      return Op::CompareGt;
-            case ByteOp::CompareGe:      return Op::CompareGe;
-            default:
-                throw std::runtime_error("Unsupported byte op for numeric dispatch: " + std::string(byte_op_name(op)));
-        }
-    }
-
-    } // namespace
-
     void Executor::execute(const ByteProgram& program) {
         // Build flat globals table and seed matching builtins from register_builtins().
         std::vector<Value> globals(program.global_names.size(), Value::unbound());
@@ -1033,37 +1003,196 @@ namespace cppython {
                     value_stack_.push_back(Value::from_bool(!is_truthy(v)));
                     break;
                 }
-                case ByteOp::BinaryAdd:
-                case ByteOp::BinarySub:
-                case ByteOp::BinaryMul:
-                case ByteOp::BinaryDiv:
-                case ByteOp::BinaryFloorDiv:
-                case ByteOp::BinaryMod:
-                case ByteOp::BinaryPow:
-                case ByteOp::BinaryBitAnd:
-                case ByteOp::BinaryBitOr:
-                case ByteOp::BinaryBitXor:
-                case ByteOp::BinaryLShift:
-                case ByteOp::BinaryRShift:
-                case ByteOp::CompareLt:
-                case ByteOp::CompareLe:
-                case ByteOp::CompareGt:
+                case ByteOp::BinaryAdd: {
+                    Value rhs = value_stack_.back();
+                    value_stack_.pop_back();
+                    Value& lhs = value_stack_.back();
+                    if (lhs.is_int() && rhs.is_int()) {
+                        lhs.i = lhs.as_int() + rhs.as_int();
+                    } else {
+                        lhs = exec_binary_numeric(Op::BinaryAdd, lhs, rhs);
+                    }
+                    break;
+                }
+                case ByteOp::BinarySub: {
+                    Value rhs = value_stack_.back();
+                    value_stack_.pop_back();
+                    Value& lhs = value_stack_.back();
+                    if (lhs.is_int() && rhs.is_int()) {
+                        lhs.i = lhs.as_int() - rhs.as_int();
+                    } else {
+                        lhs = exec_binary_numeric(Op::BinarySub, lhs, rhs);
+                    }
+                    break;
+                }
+                case ByteOp::BinaryMul: {
+                    Value rhs = value_stack_.back();
+                    value_stack_.pop_back();
+                    Value& lhs = value_stack_.back();
+                    if (lhs.is_int() && rhs.is_int()) {
+                        lhs.i = lhs.as_int() * rhs.as_int();
+                    } else {
+                        lhs = exec_binary_numeric(Op::BinaryMul, lhs, rhs);
+                    }
+                    break;
+                }
+                case ByteOp::BinaryDiv: {
+                    Value rhs = value_stack_.back();
+                    value_stack_.pop_back();
+                    Value& lhs = value_stack_.back();
+                    lhs = exec_binary_numeric(Op::BinaryDiv, lhs, rhs);
+                    break;
+                }
+                case ByteOp::BinaryFloorDiv: {
+                    Value rhs = value_stack_.back();
+                    value_stack_.pop_back();
+                    Value& lhs = value_stack_.back();
+                    if (lhs.is_int() && rhs.is_int() && lhs.as_int() >= 0 && rhs.as_int() > 0) {
+                        lhs.i = lhs.as_int() / rhs.as_int();
+                    } else {
+                        lhs = exec_binary_numeric(Op::BinaryFloorDiv, lhs, rhs);
+                    }
+                    break;
+                }
+                case ByteOp::BinaryMod: {
+                    Value rhs = value_stack_.back();
+                    value_stack_.pop_back();
+                    Value& lhs = value_stack_.back();
+                    if (lhs.is_int() && rhs.is_int() && lhs.as_int() >= 0 && rhs.as_int() > 0) {
+                        lhs.i = lhs.as_int() % rhs.as_int();
+                    } else {
+                        lhs = exec_binary_numeric(Op::BinaryMod, lhs, rhs);
+                    }
+                    break;
+                }
+                case ByteOp::BinaryPow: {
+                    Value rhs = value_stack_.back();
+                    value_stack_.pop_back();
+                    Value& lhs = value_stack_.back();
+                    lhs = exec_binary_numeric(Op::BinaryPow, lhs, rhs);
+                    break;
+                }
+                case ByteOp::BinaryBitAnd: {
+                    Value rhs = value_stack_.back();
+                    value_stack_.pop_back();
+                    Value& lhs = value_stack_.back();
+                    if (lhs.is_int() && rhs.is_int()) {
+                        lhs.i = lhs.as_int() & rhs.as_int();
+                    } else {
+                        lhs = exec_binary_numeric(Op::BinaryBitAnd, lhs, rhs);
+                    }
+                    break;
+                }
+                case ByteOp::BinaryBitOr: {
+                    Value rhs = value_stack_.back();
+                    value_stack_.pop_back();
+                    Value& lhs = value_stack_.back();
+                    if (lhs.is_int() && rhs.is_int()) {
+                        lhs.i = lhs.as_int() | rhs.as_int();
+                    } else {
+                        lhs = exec_binary_numeric(Op::BinaryBitOr, lhs, rhs);
+                    }
+                    break;
+                }
+                case ByteOp::BinaryBitXor: {
+                    Value rhs = value_stack_.back();
+                    value_stack_.pop_back();
+                    Value& lhs = value_stack_.back();
+                    if (lhs.is_int() && rhs.is_int()) {
+                        lhs.i = lhs.as_int() ^ rhs.as_int();
+                    } else {
+                        lhs = exec_binary_numeric(Op::BinaryBitXor, lhs, rhs);
+                    }
+                    break;
+                }
+                case ByteOp::BinaryLShift: {
+                    Value rhs = value_stack_.back();
+                    value_stack_.pop_back();
+                    Value& lhs = value_stack_.back();
+                    if (lhs.is_int() && rhs.is_int() && rhs.as_int() >= 0 && rhs.as_int() < 64) {
+                        lhs.i = static_cast<std::int64_t>(
+                            static_cast<std::uint64_t>(lhs.as_int()) << static_cast<unsigned>(rhs.as_int())
+                        );
+                    } else {
+                        lhs = exec_binary_numeric(Op::BinaryLShift, lhs, rhs);
+                    }
+                    break;
+                }
+                case ByteOp::BinaryRShift: {
+                    Value rhs = value_stack_.back();
+                    value_stack_.pop_back();
+                    Value& lhs = value_stack_.back();
+                    if (lhs.is_int() && rhs.is_int() && rhs.as_int() >= 0 && rhs.as_int() < 64) {
+                        lhs.i = lhs.as_int() >> static_cast<unsigned>(rhs.as_int());
+                    } else {
+                        lhs = exec_binary_numeric(Op::BinaryRShift, lhs, rhs);
+                    }
+                    break;
+                }
+                case ByteOp::CompareLt: {
+                    Value rhs = value_stack_.back();
+                    value_stack_.pop_back();
+                    Value& lhs = value_stack_.back();
+                    if (lhs.is_int() && rhs.is_int()) {
+                        lhs = Value::from_bool(lhs.as_int() < rhs.as_int());
+                    } else {
+                        lhs = exec_binary_numeric(Op::CompareLt, lhs, rhs);
+                    }
+                    break;
+                }
+                case ByteOp::CompareLe: {
+                    Value rhs = value_stack_.back();
+                    value_stack_.pop_back();
+                    Value& lhs = value_stack_.back();
+                    if (lhs.is_int() && rhs.is_int()) {
+                        lhs = Value::from_bool(lhs.as_int() <= rhs.as_int());
+                    } else {
+                        lhs = exec_binary_numeric(Op::CompareLe, lhs, rhs);
+                    }
+                    break;
+                }
+                case ByteOp::CompareGt: {
+                    Value rhs = value_stack_.back();
+                    value_stack_.pop_back();
+                    Value& lhs = value_stack_.back();
+                    if (lhs.is_int() && rhs.is_int()) {
+                        lhs = Value::from_bool(lhs.as_int() > rhs.as_int());
+                    } else {
+                        lhs = exec_binary_numeric(Op::CompareGt, lhs, rhs);
+                    }
+                    break;
+                }
                 case ByteOp::CompareGe: {
                     Value rhs = value_stack_.back();
                     value_stack_.pop_back();
-                    Value lhs = value_stack_.back();
-                    value_stack_.pop_back();
-                    value_stack_.push_back(exec_binary_numeric(byte_op_to_ir_op(inst.op), lhs, rhs));
+                    Value& lhs = value_stack_.back();
+                    if (lhs.is_int() && rhs.is_int()) {
+                        lhs = Value::from_bool(lhs.as_int() >= rhs.as_int());
+                    } else {
+                        lhs = exec_binary_numeric(Op::CompareGe, lhs, rhs);
+                    }
                     break;
                 }
-                case ByteOp::CompareEq:
+                case ByteOp::CompareEq: {
+                    Value rhs = value_stack_.back();
+                    value_stack_.pop_back();
+                    Value& lhs = value_stack_.back();
+                    if (lhs.is_int() && rhs.is_int()) {
+                        lhs = Value::from_bool(lhs.as_int() == rhs.as_int());
+                    } else {
+                        lhs = Value::from_bool(values_equal(lhs, rhs));
+                    }
+                    break;
+                }
                 case ByteOp::CompareNe: {
                     Value rhs = value_stack_.back();
                     value_stack_.pop_back();
-                    Value lhs = value_stack_.back();
-                    value_stack_.pop_back();
-                    bool eq = values_equal(lhs, rhs);
-                    value_stack_.push_back(Value::from_bool(inst.op == ByteOp::CompareEq ? eq : !eq));
+                    Value& lhs = value_stack_.back();
+                    if (lhs.is_int() && rhs.is_int()) {
+                        lhs = Value::from_bool(lhs.as_int() != rhs.as_int());
+                    } else {
+                        lhs = Value::from_bool(!values_equal(lhs, rhs));
+                    }
                     break;
                 }
                 case ByteOp::CompareIs:
