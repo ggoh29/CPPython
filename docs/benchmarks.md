@@ -21,6 +21,7 @@ Tracking end-to-end performance against CPython as runtime and compiler optimiza
 | **M1 — Release Baseline (3.15)** | 2026-12-30 | Release (`-O3 -DNDEBUG`) | ~1,400 ms (50k) | ~302 ms (3.15.3) | **~4.68×** | Official 50k-event baseline vs CPython 3.15.3 (`-O3`, naive IR VM) |
 | **M2 — Bytecode + Flat Stack (`--fast`)** | 2026-12-30 | Release (`-O3 -DNDEBUG`) | ~404 ms (50k) | ~257 ms (3.15.3) | **~1.57×** | 8-byte `ByteProgram` (`LOAD_FAST`/`LOAD_GLOBAL`/`LOAD_CONST`) + unified flat `value_stack_` frames (no per-call `Env*`) |
 | **M3 — Inline Int-Int Fast Paths** | 2026-12-31 | Release (`-O3 -DNDEBUG`) | ~475 ms (50k) | ~307 ms (3.15.3) | **~1.56×** | Inlined int-int fast paths for arithmetic/bitwise/compare ops + removed `byte_op_to_ir_op`; `gprof` confirms 18.5M calls eliminated (`-O3` already inlined most of it) |
+| **M4 — Shapes + Inline Caches** | 2026-12-31 | Release (`-O3 -DNDEBUG`) | ~258 ms (50k) | ~254 ms (3.15.3) | **~1.01×** | Hidden classes (`Shape` transition tree + flat `slots`) + per-site `AttrCache` for `LoadAttr`/`StoreAttr` (eliminated 99.4% of `unordered_map` lookups) |
 
 ---
 
@@ -121,3 +122,29 @@ Tracking end-to-end performance against CPython as runtime and compiler optimiza
   - `exec_binary_numeric` (18.51M calls), `int_op` (18.51M calls), and `values_equal` (1.57M calls) completely disappeared from the flat profile.
   - `-O3` barely moved because GCC had already inlined much of `exec_binary_numeric`/`int_op` in Release, whereas `-pg` inflated call overhead.
   - The clear remaining non-dispatch bottleneck is **attribute lookup & mutation (~23.7% / 0.33s)**: 22.81M `unordered_map::find`, 19.43M `InstanceObject::get_attr`, 5.76M `operator[]`, and 1.00M `_M_insert_unique_node`.
+
+---
+
+### Milestone 4 — Shapes (Hidden Classes) + Inline Caches (v4, ~1.01× CPython 3.15.3)
+- **Date:** 2026-12-31
+- **Build:** `build-release/` (`-O3 -DNDEBUG`)
+- **Command:** `python3 benchmarks/run_lob.py --python ~/miniconda3/envs/py315/bin/python --cppython "./build-release/cppython --fast" --events 50000`
+- **Results (50k events vs CPython 3.15.3):**
+
+| Seed | CPython 3.15.3 | CPPython `--fast` (Release) | Ratio | Checksum (`LOB_RESULT`) |
+| ---: | ---: | ---: | ---: | :--- |
+| `42` | 261.5 ms | 260.7 ms | 1.00× | `42 10061 167760 975204101 10498 258633 9981 9991` |
+| `1337` | 252.7 ms | 255.8 ms | 1.01× | `1337 10218 170807 721028149 10399 257083 10030 10037` |
+| `99999` | 248.2 ms | 257.5 ms | 1.04× | `99999 10329 171988 717339183 10211 253096 9986 9992` |
+
+  - **Mean:** CPython 3.15.3 `~254.1 ms` | CPPython `--fast` `~258.0 ms` | **Ratio `~1.01×`** (`1.00×–1.04×`) — **~1.56× speedup** over M2/M3 (`~404–475 ms`) and **~5.4×** over M1 (`~1,400 ms`), matching/edging out CPython 3.15.3 on seed `42`!
+  - *(All 3 seeds matched CPython 3.15.3 bit-for-bit.)*
+- **What changed:**
+  - Per-class `Shape` transition tree (`attr_slots`, `transitions`, `num_slots`) replacing per-instance `std::unordered_map<std::string, Value>` with `Shape*` + flat `std::vector<Value> slots`.
+  - Per-instruction-site `AttrCache` (`InstanceSlot`, `Transition`, `ClassMethod`, `ClassValue`) stored in `ByteFunction::attr_caches` (`ByteInst` stays 8 bytes), with global `g_class_version` invalidation on class mutations.
+- **Profiling takeaway (`gprof`, `-O2 -g -pg`, 200k events):**
+  - Total profiled time dropped from **`1.39s` → `0.84s`**.
+  - `InstanceObject::get_attr`: **19.43M → 0 calls**
+  - `InstanceObject::set_attr`: **5.76M → 0 calls**
+  - `unordered_map::find`: **22.81M → 131k calls** (**99.4% eliminated**; the remaining 131k is `cls_obj->lookup_attr("__init__")`).
+  - `Executor::execute` self is now **`79.8%` (`0.67s / 0.84s`)**.
