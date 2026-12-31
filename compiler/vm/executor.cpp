@@ -1389,10 +1389,61 @@ namespace cppython {
                         throw std::runtime_error("AttributeError: object has no attribute.");
                     }
                     Object* o = value_stack_.back().as_obj();
-                    const std::string& attr = bfn.names[inst.arg];
-                    Value v = o->get_attr(attr);
-                    value_stack_.pop_back();
-                    value_stack_.push_back(v);
+                    AttrCache& cache = bfn.attr_caches[inst.arg];
+                    if (o->type == ObjectType::Instance) {
+                        InstanceObject* inst_obj = static_cast<InstanceObject*>(o);
+                        if (inst_obj->shape == cache.shape) {
+                            if (cache.kind == AttrCacheKind::InstanceSlot) {
+                                value_stack_.back() = inst_obj->slots[cache.slot];
+                                break;
+                            }
+                            if (cache.version == g_class_version) {
+                                if (cache.kind == AttrCacheKind::ClassMethod) {
+                                    FunctionObject* fn = static_cast<FunctionObject*>(cache.cached_val.as_obj());
+                                    value_stack_.back() = Value::from_obj(new BoundMethodObject(inst_obj, fn));
+                                    break;
+                                }
+                                if (cache.kind == AttrCacheKind::ClassValue) {
+                                    value_stack_.back() = cache.cached_val;
+                                    break;
+                                }
+                            }
+                        }
+                        const std::string& attr = bfn.names[cache.name_idx];
+                        std::uint32_t out_idx;
+                        bool in_attr = inst_obj->shape->lookup_slot(attr, out_idx);
+                        if (in_attr) {
+                            cache.kind = AttrCacheKind::InstanceSlot;
+                            cache.slot = out_idx;
+                            cache.shape = inst_obj->shape;
+                            value_stack_.back() = inst_obj->slots[out_idx];
+                            break;
+                        }
+                        Value out;
+                        in_attr = inst_obj->klass->lookup_attr(attr, out);
+                        if (!in_attr) {
+                            throw std::runtime_error("Attribute Error");
+                        }
+                        if (out.is_obj() && out.as_obj() != nullptr && out.as_obj()->type == ObjectType::Function) {
+                            cache.kind = AttrCacheKind::ClassMethod;
+                            cache.shape = inst_obj->shape;
+                            cache.version = g_class_version;
+                            cache.cached_val = out;
+                            FunctionObject* fn = static_cast<FunctionObject*>(out.as_obj());
+                            value_stack_.back() = Value::from_obj(new BoundMethodObject(inst_obj, fn));
+                            break;
+                        } else {
+                            cache.kind = AttrCacheKind::ClassValue;
+                            cache.shape = inst_obj->shape;
+                            cache.version = g_class_version;
+                            cache.cached_val = out;
+                            value_stack_.back() = out;
+                            break;
+                        }
+                    } else {
+                        const std::string& attr = bfn.names[cache.name_idx];
+                        value_stack_.back() = o->get_attr(attr);
+                    }
                     break;
                 }
                 case ByteOp::StoreAttr: {
@@ -1403,8 +1454,42 @@ namespace cppython {
                     if (!o.is_obj()){
                         throw std::runtime_error("Trying to store in non object");
                     }
-                    const std::string& attr = bfn.names[inst.arg];
-                    o.as_obj()->set_attr(attr, v);
+                    Object* obj = o.as_obj();
+                    AttrCache& cache = bfn.attr_caches[inst.arg];
+                    if (obj->type == ObjectType::Instance) {
+                        InstanceObject* inst_obj = static_cast<InstanceObject*>(o.as_obj());
+                        if (inst_obj->shape == cache.shape) {
+                            if (cache.kind == AttrCacheKind::InstanceSlot) {
+                                inst_obj->slots[cache.slot] = v;
+                                break;
+                            }
+                            if (cache.kind == AttrCacheKind::Transition) {
+                                inst_obj->shape = cache.next_shape;
+                                inst_obj->slots.push_back(v);
+                                break;
+                            }
+                        }
+                        const std::string& attr = bfn.names[cache.name_idx];
+                        std::uint32_t out_idx;
+                        bool in_attr = inst_obj->shape->lookup_slot(attr, out_idx);
+                        if (in_attr) {
+                            cache.kind = AttrCacheKind::InstanceSlot;
+                            cache.slot = out_idx;
+                            cache.shape = inst_obj->shape;
+                            inst_obj->slots[cache.slot] = v;
+                            break;
+                        }
+                        Shape* old_shape = inst_obj->shape;
+                        inst_obj->shape = inst_obj->shape->transition_add(attr, out_idx);
+                        inst_obj->slots.push_back(v);
+                        cache.kind = AttrCacheKind::Transition;
+                        cache.shape = old_shape;
+                        cache.next_shape = inst_obj->shape;
+                        cache.slot = out_idx;
+                    } else {
+                        const std::string& attr = bfn.names[cache.name_idx];
+                        obj->set_attr(attr, v);
+                    }
                     break;
                 }
                 case ByteOp::Raise: {

@@ -21,6 +21,39 @@ class InstanceObject;
 
 inline std::vector<ClassObject*> compute_mro(ClassObject* cls, const std::vector<ClassObject*>& bases);
 
+// Bumped whenever a class attribute is mutated to invalidate cached method/class-attr lookups.
+inline std::uint64_t g_class_version = 1;
+
+struct Shape {
+    std::unordered_map<std::string, std::uint32_t> attr_slots;
+    std::unordered_map<std::string, Shape*> transitions;
+    std::uint32_t num_slots = 0;
+
+    bool lookup_slot(const std::string& name, std::uint32_t& out_slot) const {
+        auto it =  this->attr_slots.find(name);
+        if (it != this->attr_slots.end()){
+            out_slot = it->second;
+            return true;
+        }
+        return false;
+    }
+
+    Shape* transition_add(const std::string& name, std::uint32_t& out_slot) {
+        auto it =  this->transitions.find(name);
+        if (it != this->transitions.end()){
+            out_slot = it->second->attr_slots[name];
+            return it->second;
+        }
+        Shape* s = new Shape();
+        s->attr_slots = this->attr_slots;
+        s->attr_slots[name] = this->num_slots;
+        s->num_slots = this->num_slots + 1;
+        out_slot = this->num_slots;
+        this->transitions[name] = s;
+        return s;
+    }
+};
+
 
 class BoundMethodObject : public Object {
 public:
@@ -38,12 +71,14 @@ public:
     std::vector<ClassObject*> bases;
     std::vector<ClassObject*> mro;
     Env* attrs;
+    Shape* root_shape;
 
     ClassObject(std::string class_name, std::vector<ClassObject*> base_classes, Env* namespace_env)
         : Object(ObjectType::Class),
           name(std::move(class_name)),
           bases(std::move(base_classes)),
-          attrs(namespace_env) {
+          attrs(namespace_env),
+          root_shape(new Shape()) {
         mro = compute_mro(this, bases);
     }
 
@@ -73,39 +108,52 @@ public:
 
     void set_attr(const std::string& attr_name, const Value& val) override {
         this->attrs->vars[attr_name] = val;
+        ++g_class_version;
     }
 };
 
 class InstanceObject : public Object {
 public:
     ClassObject* klass;
-    std::unordered_map<std::string, Value> attrs;
+    Shape* shape;
+    std::vector<Value> slots;
 
     explicit InstanceObject(ClassObject* cls)
-        : Object(ObjectType::Instance), klass(cls) {}
+        : Object(ObjectType::Instance), klass(cls), shape(cls->root_shape) {}
 
     std::uint64_t hash() const override {
         return splitmix64(static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(this)));
     }
 
     Value get_attr(const std::string& attr_name) override {
-        auto it = attrs.find(attr_name);
-        if (it != attrs.end()) {
-            return it->second;
+        std::uint32_t slot;
+        bool found = this->shape->lookup_slot(attr_name, slot);
+        if (found){
+            return slots[slot];
         }
         Value out;
-        if (!klass->lookup_attr(attr_name, out)) {
-            throw std::runtime_error("AttributeError: '" + klass->name + "' object has no attribute '" + attr_name + "'");
+        found = this->klass->lookup_attr(attr_name, out);
+        if (!found){
+            throw std::runtime_error("Attribute Error");
         }
-        if (out.is_obj() && out.as_obj() != nullptr && out.as_obj()->type == ObjectType::Function) {
-            auto* fn = static_cast<FunctionObject*>(out.as_obj());
-            return Value::from_obj(new BoundMethodObject(this, fn));
+        if(out.is_obj() && out.as_obj()->type == ObjectType::Function){
+            FunctionObject* fn_obj = static_cast<FunctionObject*>(out.as_obj());
+            BoundMethodObject* b =  new BoundMethodObject(this, fn_obj);
+            return Value::from_obj(b);
         }
         return out;
     }
 
     void set_attr(const std::string& attr_name, const Value& val) override {
-        attrs[attr_name] = val;
+        std::uint32_t slot;
+        bool found = this->shape->lookup_slot(attr_name, slot);
+        if (found){
+            this->slots[slot] = val;
+        } else {
+            Shape* s = this->shape->transition_add(attr_name, slot);
+            this->shape = s;
+            this->slots.push_back(val);
+        }
     }
 };
 

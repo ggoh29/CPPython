@@ -98,9 +98,9 @@ Value builtin_exception_init(const std::vector<Value>& args) {
     }
     auto* self = static_cast<InstanceObject*>(args[0].as_obj());
     if (args.size() >= 2) {
-        self->attrs["msg"] = args[1];
+        self->set_attr("msg", args[1]);
     } else {
-        self->attrs["msg"] = Value::from_obj(new StringObject());
+        self->set_attr("msg", Value::from_obj(new StringObject()));
     }
     return Value::none();
 }

@@ -12,6 +12,26 @@
 
 namespace cppython {
 
+struct Shape;
+
+enum class AttrCacheKind : std::uint8_t {
+    Empty,
+    InstanceSlot,
+    Transition,
+    ClassMethod,
+    ClassValue,
+};
+
+struct AttrCache {
+    AttrCacheKind kind = AttrCacheKind::Empty;
+    std::uint32_t name_idx = 0;   // index into ByteFunction::names
+    std::uint32_t slot = 0;       // instance slot index (InstanceSlot)
+    Shape* shape = nullptr;       // expected InstanceObject::shape
+    Shape* next_shape = nullptr;  // target shape (StoreAttr Transition)
+    std::uint64_t version = 0;    // expected g_class_version (ClassMethod / ClassValue)
+    Value cached_val;             // FunctionObject* (ClassMethod) or Value (ClassValue)
+};
+
 enum class ByteOp : std::uint8_t {
     // Constants & stack
     LoadConst,
@@ -161,6 +181,7 @@ struct ByteFunction {
     std::vector<ByteInst> code;
     std::vector<Value> constants;
     std::vector<std::string> names;
+    mutable std::vector<AttrCache> attr_caches;
     std::vector<ExceptionEntry> exception_table;
 };
 

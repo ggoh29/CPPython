@@ -39,6 +39,7 @@ ByteProgram BytecodeCompiler::compile(const LinearProgram& program) {
             std::vector<ByteInst>{},
             std::vector<Value>{},
             std::vector<std::string>{},
+            std::vector<AttrCache>{},
             fn.exception_table,
         };
         if (!is_module && !fn.is_class_body){
@@ -69,6 +70,13 @@ ByteProgram BytecodeCompiler::compile(const LinearProgram& program) {
         auto add_const = [&](Value v) -> std::uint32_t {
             auto idx = static_cast<std::uint32_t>(bfn.constants.size());
             bfn.constants.push_back(v);
+            return idx;
+        };
+        auto add_attr_cache = [&](const std::string& name) -> std::uint32_t {
+            auto idx = static_cast<std::uint32_t>(bfn.attr_caches.size());
+            AttrCache cache;
+            cache.name_idx = get_or_add_name(name);
+            bfn.attr_caches.push_back(cache);
             return idx;
         };
 
@@ -114,11 +122,11 @@ ByteProgram BytecodeCompiler::compile(const LinearProgram& program) {
                     break;
                 }
                 case Op::LoadAttr: {
-                    emit(ByteOp::LoadAttr, get_or_add_name(std::get<std::string>(inst.operand)));
+                    emit(ByteOp::LoadAttr, add_attr_cache(std::get<std::string>(inst.operand)));
                     break;
                 }
                 case Op::StoreAttr: {
-                    emit(ByteOp::StoreAttr, get_or_add_name(std::get<std::string>(inst.operand)));
+                    emit(ByteOp::StoreAttr, add_attr_cache(std::get<std::string>(inst.operand)));
                     break;
                 }
 
@@ -250,8 +258,11 @@ void dump_bytecode(const ByteProgram& program, std::ostream& os) {
             } else if ((inst.op == ByteOp::LoadGlobal || inst.op == ByteOp::StoreGlobal) &&
                        inst.arg < program.global_names.size()) {
                 os << " (" << program.global_names[inst.arg] << ")";
-            } else if ((inst.op == ByteOp::LoadAttr || inst.op == ByteOp::StoreAttr ||
-                        inst.op == ByteOp::LoadClassVar || inst.op == ByteOp::StoreClassVar) &&
+            } else if ((inst.op == ByteOp::LoadAttr || inst.op == ByteOp::StoreAttr) &&
+                       inst.arg < fn.attr_caches.size() &&
+                       fn.attr_caches[inst.arg].name_idx < fn.names.size()) {
+                os << " (\"" << fn.names[fn.attr_caches[inst.arg].name_idx] << "\")";
+            } else if ((inst.op == ByteOp::LoadClassVar || inst.op == ByteOp::StoreClassVar) &&
                        inst.arg < fn.names.size()) {
                 os << " (\"" << fn.names[inst.arg] << "\")";
             } else if (inst.op == ByteOp::MakeFunc && inst.arg < program.functions.size()) {
