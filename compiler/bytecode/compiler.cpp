@@ -52,7 +52,7 @@ ByteProgram BytecodeCompiler::compile(const LinearProgram& program) {
         }
         bfn.num_locals = local_map.size();
 
-        bfn.code.reserve(fn.code.size());
+        bfn.code.reserve(fn.code.size() + (is_module ? 1 : 0));
         std::unordered_map<std::string, std::uint32_t> name_map;
         auto get_or_add_name = [&](const std::string& name) -> std::uint32_t {
             auto it = name_map.find(name);
@@ -182,7 +182,10 @@ ByteProgram BytecodeCompiler::compile(const LinearProgram& program) {
             }
         }
 
-        (void)is_module;
+        if (is_module) {
+            emit(ByteOp::Halt);
+        }
+
         (void)get_or_add_name;
         out.functions.push_back(std::move(bfn));
     }

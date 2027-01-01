@@ -103,6 +103,10 @@ enum class ByteOp : std::uint8_t {
     Raise,
     MatchException,
     Assert,
+
+    // Termination
+    Halt,
+    Count,
 };
 
 inline std::string_view byte_op_name(ByteOp op) {
@@ -162,6 +166,8 @@ inline std::string_view byte_op_name(ByteOp op) {
         case ByteOp::Raise:            return "Raise";
         case ByteOp::MatchException:   return "MatchException";
         case ByteOp::Assert:           return "Assert";
+        case ByteOp::Halt:             return "Halt";
+        case ByteOp::Count:            return "Count";
     }
     return "UnknownByteOp";
 }
