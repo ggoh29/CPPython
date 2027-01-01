@@ -22,6 +22,7 @@ Tracking end-to-end performance against CPython as runtime and compiler optimiza
 | **M2 — Bytecode + Flat Stack (`--fast`)** | 2026-12-30 | Release (`-O3 -DNDEBUG`) | ~404 ms (50k) | ~257 ms (3.15.3) | **~1.57×** | 8-byte `ByteProgram` (`LOAD_FAST`/`LOAD_GLOBAL`/`LOAD_CONST`) + unified flat `value_stack_` frames (no per-call `Env*`) |
 | **M3 — Inline Int-Int Fast Paths** | 2026-12-31 | Release (`-O3 -DNDEBUG`) | ~475 ms (50k) | ~307 ms (3.15.3) | **~1.56×** | Inlined int-int fast paths for arithmetic/bitwise/compare ops + removed `byte_op_to_ir_op`; `gprof` confirms 18.5M calls eliminated (`-O3` already inlined most of it) |
 | **M4 — Shapes + Inline Caches** | 2026-12-31 | Release (`-O3 -DNDEBUG`) | ~258 ms (50k) | ~254 ms (3.15.3) | **~1.01×** | Hidden classes (`Shape` transition tree + flat `slots`) + per-site `AttrCache` for `LoadAttr`/`StoreAttr` (eliminated 99.4% of `unordered_map` lookups) |
+| **M5 — Computed-Goto + Register Hoisting** | 2027-01-01 | Release (`-O3 -DNDEBUG`) | ~189 ms (50k) | ~235 ms (3.15.3) | **~0.81×** | Labels-as-values `dispatch_table[]` + hoisted `bfn`/`code`/`ip`/`base` locals + `ByteOp::Halt` (**first sub-1.0× milestone — ~1.24× faster than CPython 3.15.3!**) |
 
 ---
 
@@ -148,3 +149,28 @@ Tracking end-to-end performance against CPython as runtime and compiler optimiza
   - `InstanceObject::set_attr`: **5.76M → 0 calls**
   - `unordered_map::find`: **22.81M → 131k calls** (**99.4% eliminated**; the remaining 131k is `cls_obj->lookup_attr("__init__")`).
   - `Executor::execute` self is now **`79.8%` (`0.67s / 0.84s`)**.
+
+---
+
+### Milestone 5 — Computed-Goto Dispatch + Register Hoisting (v5, ~0.81× CPython 3.15.3)
+- **Date:** 2027-01-01
+- **Build:** `build-release/` (`-O3 -DNDEBUG`, no LTO/PGO)
+- **Command:** `python3 benchmarks/run_lob.py --python ~/miniconda3/envs/py315/bin/python --cppython "./build-release/cppython --fast" --events 50000`
+- **Results (50k events vs CPython 3.15.3):**
+
+| Seed | CPython 3.15.3 | CPPython `--fast` (Release) | Ratio | Checksum (`LOB_RESULT`) |
+| ---: | ---: | ---: | ---: | :--- |
+| `42` | 232.8 ms | 183.5 ms | 0.79× | `42 10061 167760 975204101 10498 258633 9981 9991` |
+| `1337` | 238.7 ms | 193.8 ms | 0.81× | `1337 10218 170807 721028149 10399 257083 10030 10037` |
+| `99999` | 233.0 ms | 190.0 ms | 0.82× | `99999 10329 171988 717339183 10211 253096 9986 9992` |
+
+  - **Mean:** CPython 3.15.3 `~234.8 ms` | CPPython `--fast` `~189.1 ms` | **Ratio `~0.81×`** (`0.79×–0.82×`) — **~1.24× faster than PGO+LTO CPython 3.15.3**, **~1.36× faster** than M4 (`~258 ms`), and **~7.4× faster** than M1 (`~1,400 ms`).
+  - *(All 3 seeds matched CPython 3.15.3 bit-for-bit.)*
+- **What changed:**
+  - Added `ByteOp::Halt` and `ByteOp::Count` sentinel (`<module>` ends with `Halt`, removing per-instruction `while (!call_stack_.empty())` and `ip >= code.size()` checks).
+  - Hoisted `bfn`, `code`, `ip`, and `base` into local variables (CPU registers), synced only on `Call`, `BuildClass`, and `Return`.
+  - Replaced `switch (inst.op)` with GCC labels-as-values `dispatch_table[]` + `DISPATCH()` macro, giving each opcode its own indirect jump and CPU branch-predictor slot.
+- **Profiling takeaway (`gprof`, `-O2 -g -pg`, 200k events):**
+  - Total profiled time dropped from **`0.84s` → `0.65s`** (`-23%`).
+  - `Executor::execute` self dropped from **`0.67s` → `0.56s`** (`86.2%`).
+  - `is_truthy`: **`15.8M` → `8.9M`** calls; `vector::push_back`: **`7.0M` → `1.0M`** calls.
